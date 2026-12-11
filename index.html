@@ -107,6 +107,16 @@
     </div>
 
     <div class="kart">
+      <div class="kisi"><b>📅 Google Takvim'e ekle</b><input type="checkbox" id="takvimAcik" style="width:auto;transform:scale(1.4)" onchange="takvimAcKapa(this.checked)"></div>
+      <p class="alt">Önümüzdeki 14 günün aranacakları takviminde "Arama Takip" adlı ayrı bir takvimde görünür, saati gelince bildirim gelir.</p>
+      <div class="alt" id="takvimDurum" style="margin-top:6px"></div>
+      <div id="takvimDetay" class="gizli">
+        <label>Hatırlatma saati</label><input type="time" id="takvimSaat" value="10:00" onchange="takvimSaatDegisti()">
+        <div class="butonlar"><button class="b-acik" onclick="tokenAl().then(()=>takvimSenkron(true)).catch(e=>bildir(e.message))">Takvimi şimdi güncelle</button></div>
+      </div>
+    </div>
+
+    <div class="kart">
       <b>⭐ Yıldız → arama sıklığı (gün)</b>
       <div id="sikliklar"></div>
       <label>Günde en fazla kaç kişi (0 = otomatik)</label>
@@ -136,6 +146,21 @@
   <button id="n-ayarlar" onclick="sayfa('ayarlar')"><span>⚙️</span>Ayarlar</button>
 </nav>
 
+<!-- Aradım sonrası plan penceresi -->
+<div class="modal" id="planModal">
+  <div class="ic">
+    <b id="planBaslik">Sonraki arama ne zaman?</b>
+    <div class="butonlar" style="flex-direction:column">
+      <button class="b-ana tam" id="planNormal" onclick="planSec(0)">Normal</button>
+      <button class="b-acik tam" onclick="planSec(7)">1 hafta sonra</button>
+      <button class="b-acik tam" onclick="planSec(14)">2 hafta sonra</button>
+      <button class="b-acik tam" onclick="planSec(30)">1 ay sonra</button>
+    </div>
+    <label>ya da tarih seç</label>
+    <div class="satir"><input type="date" id="planTarih"><button class="b-ana" onclick="planTarihSec()">Tamam</button></div>
+  </div>
+</div>
+
 <!-- Kişi formu -->
 <div class="modal" id="modal" onclick="if(event.target===this)modalKapat()">
   <div class="ic">
@@ -145,6 +170,7 @@
     <label>Önem (yıldız)</label><div class="yildiz-sec" id="fYildiz"></div>
     <div class="alt" id="fSiklik"></div>
     <label>Son aradığım tarih (bilmiyorsan boş bırak)</label><input id="fSon" type="date">
+    <label>Sonraki arama tarihi (söz verdiysen; boşsa yıldıza göre)</label><input id="fPlan" type="date">
     <label>Not</label><textarea id="fNot" rows="2"></textarea>
     <div class="butonlar">
       <button class="b-ana" onclick="kisiKaydet()">Kaydet</button>
@@ -189,7 +215,7 @@ function okunur(str){ if(!str) return 'hiç'; const f=gunFarki(str,bugunStr()); 
 function siklik(k){ return veri.ayar.siklik[k.yildiz] || 180; }
 // Sıradaki arama tarihi = son arama + yıldızın süresi (erteleme varsa o)
 function siradaki(k){
-  const normal = gunEkle(k.sonArama, siklik(k));
+  const normal = k.planli || gunEkle(k.sonArama, siklik(k));
   return (k.erteleme && k.erteleme > normal) ? k.erteleme : normal;
 }
 // Günlük kota: tüm kişilerin "günlük yükü" toplamı (örn. 90 günde bir aranan 1 kişi = 1/90)
@@ -208,7 +234,8 @@ function bugununOdevi(){
     return (gb-ga) || (b.yildiz-a.yildiz);
   });
   const kalan = Math.max(0, gunlukKota() - aranan.length);
-  return {liste: vadesi.slice(0,kalan), aranan, toplamBekleyen: vadesi.length};
+  const planlilar = vadesi.filter(k=>k.planli), digerleri = vadesi.filter(k=>!k.planli);
+  return {liste: planlilar.concat(digerleri.slice(0, Math.max(0, kalan-planlilar.length))), aranan, toplamBekleyen: vadesi.length};
 }
 
 /* ================== EKRANLAR ================== */
@@ -232,7 +259,7 @@ function cizBugun(){
       const gec = gunFarki(siradaki(k),bugun);
       return `<div class="kart">
         <div class="kisi"><div><b>${guvenli(k.ad)}</b><div class="yildiz">${yildizYaz(k.yildiz)}</div>
-        <div class="alt">Son arama: ${okunur(k.ilkTahmin?null:k.sonArama)}${gec>7?' • <span class="gecikti">'+gec+' gün gecikti</span>':''}</div>
+        ${k.planli?'<div class="alt" style="color:var(--ana);font-weight:600">📅 Planlı arama</div>':''}<div class="alt">Son arama: ${okunur(k.ilkTahmin?null:k.sonArama)}${gec>7?' • <span class="gecikti">'+gec+' gün gecikti</span>':''}</div>
         ${k.not?`<div class="alt">📝 ${guvenli(k.not)}</div>`:''}</div></div>
         <div class="butonlar">
           ${k.tel?`<a class="btn b-acik" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞 Ara</a>`:''}
@@ -252,7 +279,7 @@ function cizKisiler(){
     .sort((a,b)=>b.yildiz-a.yildiz || a.ad.localeCompare(b.ad,'tr'));
   document.getElementById('kisiListe').innerHTML = l.length ? l.map(k=>`
     <div class="kart" onclick="kisiFormu('${k.id}')"><div class="kisi"><div><b>${guvenli(k.ad)}</b>
-    <div class="alt">${guvenli(k.tel||'')} • sıradaki: ${siradaki(k)}</div></div>
+    <div class="alt">${guvenli(k.tel||'')} • sıradaki: ${tarihYaz(siradaki(k))}${k.planli?' 📅':''}</div></div>
     <span class="yildiz">${yildizYaz(k.yildiz)}</span></div></div>`).join('')
     : '<div class="kart bos">Kişi bulunamadı</div>';
 }
@@ -282,9 +309,9 @@ function sayfa(ad){
 /* ================== İŞLEMLER ================== */
 function bul(id){ return veri.kisiler.find(k=>k.id===id); }
 function aradim(id){
-  const k=bul(id); k.oncekiSon={sonArama:k.sonArama, ilkTahmin:k.ilkTahmin, erteleme:k.erteleme};
-  k.sonArama=bugunStr(); k.arandiMi=true; k.ilkTahmin=false; k.erteleme=null;
-  kaydet(); cizBugun(); bildir('👍 '+k.ad+' işaretlendi');
+  const k=bul(id); k.oncekiSon={sonArama:k.sonArama, ilkTahmin:k.ilkTahmin, erteleme:k.erteleme, planli:k.planli||null};
+  k.sonArama=bugunStr(); k.arandiMi=true; k.ilkTahmin=false; k.erteleme=null; k.planli=null;
+  kaydet(); cizBugun(); planAc(k);
 }
 function geriAl(id){
   const k=bul(id); if(k.oncekiSon){ Object.assign(k,k.oncekiSon); } k.arandiMi=false; delete k.oncekiSon;
@@ -303,6 +330,7 @@ function kisiFormu(id){
   document.getElementById('fTel').value = duzenlenen?.tel||'';
   document.getElementById('fNot').value = duzenlenen?.not||'';
   document.getElementById('fSon').value = duzenlenen && !duzenlenen.ilkTahmin ? duzenlenen.sonArama : '';
+  document.getElementById('fPlan').value = duzenlenen?.planli || '';
   secYildiz = duzenlenen?.yildiz||3; yildizCiz();
   document.getElementById('fSil').classList.toggle('gizli',!duzenlenen);
   document.getElementById('modal').classList.add('acik');
@@ -323,6 +351,7 @@ function kisiKaydet(){
   k.ad=ad; k.tel=document.getElementById('fTel').value.trim(); k.not=document.getElementById('fNot').value.trim(); k.yildiz=secYildiz;
   if(son){ k.sonArama=son; k.ilkTahmin=false; }
   else if(!duzenlenen || (yildizDegisti && k.ilkTahmin)){ k.sonArama=yayilmisTarih(secYildiz); k.ilkTahmin=true; }
+  const plan=document.getElementById('fPlan').value; k.planli = (plan && plan>=bugunStr()) ? plan : null;
   if(!duzenlenen) veri.kisiler.push(k);
   kaydet(); modalKapat(); cizKisiler(); bildir('Kaydedildi');
 }
@@ -385,10 +414,10 @@ function csvOku(metin){
 }
 
 /* ================== DOSYA YEDEĞİ ================== */
-function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:1,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax}}); }
+function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:1,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null}}); }
 function yedekUygula(obj){
   if(!obj || !Array.isArray(obj.kisiler)) throw new Error('Geçersiz yedek dosyası');
-  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik=obj.ayar.siklik||veri.ayar.siklik; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; }
+  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik=obj.ayar.siklik||veri.ayar.siklik; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; }
   veri.guncelleme = obj.guncelleme || Date.now();
 }
 function dosyaIndir(){
@@ -407,17 +436,19 @@ function dosyaYukle(input){
 const DRIVE_KAPSAM='https://www.googleapis.com/auth/drive.appdata';
 const DRIVE_DOSYA='arama-takip-yedek.json';
 const TOKEN_ANAHTAR='aramaTakip_oturum';
-let token=null, tokenBitis=0, tokenIsteniyor=false;
-try{ const t=JSON.parse(localStorage.getItem(TOKEN_ANAHTAR)); if(t && t.tokenBitis>Date.now()){ token=t.token; tokenBitis=t.tokenBitis; } }catch(e){}
+let token=null, tokenBitis=0, tokenKapsam='', tokenIsteniyor=false;
+try{ const t=JSON.parse(localStorage.getItem(TOKEN_ANAHTAR)); if(t && t.tokenBitis>Date.now()){ token=t.token; tokenBitis=t.tokenBitis; tokenKapsam=t.tokenKapsam||''; } }catch(e){}
 
 function tokenGecerli(){ return token && Date.now() < tokenBitis-60000; }
+function tokenUygun(){ return tokenGecerli() && (!veri.ayar.takvim || tokenKapsam.includes('calendar.app.created')); }
 function tokenAl(){
   return new Promise((coz,red)=>{
     if(!(window.google && google.accounts && google.accounts.oauth2)) return red(new Error('Google yüklenemedi, internetini kontrol et'));
-    if(tokenGecerli()) return coz(token);
+    if(tokenUygun()) return coz(token);
     const istemci = google.accounts.oauth2.initTokenClient({
-      client_id: CLIENT_ID, scope: DRIVE_KAPSAM,
-      callback: (c)=>{ tokenIsteniyor=false; if(c.error) return red(new Error(c.error)); token=c.access_token; tokenBitis=Date.now()+c.expires_in*1000; try{localStorage.setItem(TOKEN_ANAHTAR,JSON.stringify({token,tokenBitis}))}catch(e){} coz(token); },
+      client_id: CLIENT_ID, scope: DRIVE_KAPSAM + (veri.ayar.takvim ? ' '+TAKVIM_KAPSAM : ''), include_granted_scopes: true,
+      callback: (c)=>{ tokenIsteniyor=false; if(c.error) return red(new Error(c.error)); if(veri.ayar.takvim && !(c.scope||'').includes('calendar.app.created')) return red(new Error('Takvim izni verilmedi'));
+      token=c.access_token; tokenBitis=Date.now()+c.expires_in*1000; tokenKapsam=c.scope||''; try{localStorage.setItem(TOKEN_ANAHTAR,JSON.stringify({token,tokenBitis,tokenKapsam}))}catch(e){} coz(token); },
       error_callback: (e)=>{ tokenIsteniyor=false; red(new Error(e.type==='popup_closed'?'Giriş penceresi kapatıldı':(e.type||'giriş iptal'))); }
     });
     tokenIsteniyor=true;
@@ -429,7 +460,7 @@ async function driveIstek(url, secenek={}){
   if(!tokenGecerli()) throw new Error('oturum');
   const r=await fetch(url,{...secenek, headers:{...(secenek.headers||{}), Authorization:'Bearer '+token}});
   if(r.status===401){ token=null; throw new Error('oturum'); }
-  if(!r.ok) throw new Error('Drive hatası '+r.status);
+  if(!r.ok) throw new Error('Google hatası '+r.status);
   return r;
 }
 async function driveDosyaBul(){
@@ -475,7 +506,7 @@ async function driveYedekle(elle){
     const govde=`--${sinir}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${sinir}\r\nContent-Type: application/json\r\n\r\n${yedekVerisi()}\r\n--${sinir}--`;
     const url = mevcut? `https://www.googleapis.com/upload/drive/v3/files/${mevcut.id}?uploadType=multipart` : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
     await driveIstek(url,{method:mevcut?'PATCH':'POST', headers:{'Content-Type':'multipart/related; boundary='+sinir}, body:govde});
-    veri.sonYedek=Date.now(); yerelYaz(); durumYaz('kaydedildi');
+    veri.sonYedek=Date.now(); yerelYaz(); durumYaz('kaydedildi'); takvimPlanla();
     if(elle) bildir('☁️ Drive\'a kaydedildi');
   }catch(e){
     durumYaz(e.message==='oturum'?'oturum':'hata');
@@ -491,7 +522,7 @@ function otomatikYedekPlanla(){
 }
 // Google oturumu 1 saatte biter. Kullanıcı bir butona dokunduğunda sessizce yenilenir.
 function oturumuTazele(){
-  if(tokenGecerli() || tokenIsteniyor || !veri.driveBagli) return;
+  if(tokenUygun() || tokenIsteniyor || !veri.driveBagli) return;
   tokenAl().then(()=>driveYedekle(false)).catch(()=>{});
 }
 async function driveGeriYukle(){
@@ -522,8 +553,126 @@ function durumYaz(d){
   if(dd) dd.textContent = 'Son kayıt: '+(veri.sonYedek? new Date(veri.sonYedek).toLocaleString('tr-TR') : 'henüz yok');
 }
 function yedekUyarisi(){ document.getElementById('yedekUyari').innerHTML=''; }
-function driveDurumYaz(){ durumYaz(tokenGecerli()?'kaydedildi':'oturum'); }
+function driveDurumYaz(){ durumYaz(tokenUygun()?'kaydedildi':'oturum'); cizTakvimAyar(); }
 function yerelYaz(){ localStorage.setItem(ANAHTAR,JSON.stringify(veri)); }
+
+
+/* ================== PLANLAMA (Aradım sonrası) ================== */
+let planKisi=null;
+function planAc(k){
+  planKisi=k;
+  const g=siklik(k);
+  document.getElementById('planBaslik').textContent=k.ad+' — sonraki arama ne zaman?';
+  document.getElementById('planNormal').textContent='Normal ('+sureYaz(g)+' sonra)';
+  document.getElementById('planTarih').value=gunEkle(bugunStr(),7);
+  document.getElementById('planModal').classList.add('acik');
+}
+function sureYaz(g){ return g%365===0?(g/365)+' yıl':g%30===0?(g/30)+' ay':g+' gün'; }
+function planSec(gun){
+  if(!planKisi) return;
+  planKisi.planli = gun ? gunEkle(bugunStr(),gun) : null;
+  planBitir();
+}
+function planTarihSec(){
+  const t=document.getElementById('planTarih').value;
+  if(!t || t<=bugunStr()){ bildir('İleri bir tarih seç'); return; }
+  planKisi.planli=t; planBitir();
+}
+function planBitir(){
+  const k=planKisi; planKisi=null;
+  document.getElementById('planModal').classList.remove('acik');
+  kaydet(); cizBugun();
+  bildir(k.planli ? '📅 '+k.ad+' → '+tarihYaz(k.planli) : '👍 '+k.ad+' normal sıraya alındı');
+}
+function tarihYaz(str){ const [y,m,d]=str.split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString('tr-TR',{day:'numeric',month:'long',weekday:'short'}); }
+
+/* ================== GOOGLE TAKVİM ==================
+   Uygulama kullanıcının takviminde "Arama Takip" adında ayrı bir takvim açar.
+   Önümüzdeki 14 günün her günü için tek etkinlik yazar: "📞 Aranacaklar (3)". */
+const TAKVIM_KAPSAM='https://www.googleapis.com/auth/calendar.app.created';
+const GUN_SAYISI=14;
+
+// Önümüzdeki günlerde kimin aranacağını tahmin et (bugünkü listeyle aynı kurallar)
+function projeksiyon(gunSayisi){
+  const bugun=bugunStr(), kota=gunlukKota(), sonuc=[];
+  const bo=bugununOdevi();
+  sonuc.push({tarih:bugun, kisiler:bo.liste});
+  // Bugün listesindekiler bugün aranmış sayılır; bugün aranmış olanlar kendi sıradaki tarihine (planlıysa o tarihe) gider
+  const bugunListe=new Set(bo.liste.map(k=>k.id));
+  const kopya=veri.kisiler.map(k=>bugunListe.has(k.id)
+    ? {k, sonraki:gunEkle(bugun,siklik(k)), planli:false}
+    : {k, sonraki:siradaki(k), planli:!!k.planli});
+  for(let i=1;i<gunSayisi;i++){
+    const g=gunEkle(bugun,i);
+    const vade=kopya.filter(x=>x.sonraki<=g).sort((a,b)=>
+      (gunFarki(b.sonraki,g)/siklik(b.k) - gunFarki(a.sonraki,g)/siklik(a.k)) || (b.k.yildiz-a.k.yildiz));
+    const pl=vade.filter(x=>x.planli), dg=vade.filter(x=>!x.planli);
+    const sec=pl.concat(dg.slice(0,Math.max(0,kota-pl.length)));
+    sec.forEach(x=>{ x.sonraki=gunEkle(g,siklik(x.k)); x.planli=false; });
+    sonuc.push({tarih:g, kisiler:sec.map(x=>x.k)});
+  }
+  return sonuc;
+}
+function saatEkle(saat,dk){ const [h,m]=saat.split(':').map(Number); const t=Math.min(h*60+m+dk,23*60+59); return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'); }
+
+let takvimCalisiyor=false, takvimTekrar=false;
+async function takvimSenkron(elle){
+  if(!veri.ayar.takvim || !tokenUygun()) return;
+  if(takvimCalisiyor){ takvimTekrar=true; return; } takvimCalisiyor=true;
+  const T='https://www.googleapis.com/calendar/v3';
+  const tz=Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul';
+  try{
+    if(!veri.ayar.takvimId){
+      const r=await driveIstek(T+'/calendars',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({summary:'Arama Takip',description:'Arama Takip uygulamasının günlük arama listesi',timeZone:tz})});
+      veri.ayar.takvimId=(await r.json()).id; yerelYaz();
+    }
+    const cid=encodeURIComponent(veri.ayar.takvimId);
+    const bas=new Date(); bas.setHours(0,0,0,0);
+    let mevcut;
+    try{
+      const r=await driveIstek(`${T}/calendars/${cid}/events?singleEvents=true&maxResults=250&timeMin=${encodeURIComponent(bas.toISOString())}`);
+      mevcut=(await r.json()).items||[];
+    }catch(e){
+      if(/404/.test(e.message)){ veri.ayar.takvimId=null; yerelYaz(); takvimCalisiyor=false; return takvimSenkron(elle); } // takvim silinmişse yeniden aç
+      throw e;
+    }
+    for(const e of mevcut) await driveIstek(`${T}/calendars/${cid}/events/${e.id}`,{method:'DELETE'});
+    const saat=veri.ayar.takvimSaat||'10:00', link=location.origin+location.pathname;
+    let sayi=0;
+    for(const gun of projeksiyon(GUN_SAYISI)){
+      if(!gun.kisiler.length) continue;
+      const aciklama=gun.kisiler.map(k=>'• '+k.ad+' '+'★'.repeat(k.yildiz)+(k.tel?' – '+k.tel:'')+(k.planli===gun.tarih?' 📅 planlı':'')+(k.not?'\n   📝 '+k.not:'')).join('\n')+'\n\n🔗 Uygulamayı aç: '+link;
+      await driveIstek(`${T}/calendars/${cid}/events`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        summary:'📞 Aranacaklar ('+gun.kisiler.length+')', description:aciklama,
+        start:{dateTime:gun.tarih+'T'+saat+':00',timeZone:tz}, end:{dateTime:gun.tarih+'T'+saatEkle(saat,30)+':00',timeZone:tz},
+        reminders:{useDefault:false,overrides:[{method:'popup',minutes:0}]}, source:{title:'Arama Takip',url:link}
+      })});
+      sayi++;
+    }
+    veri.ayar.takvimSon=bugunStr(); yerelYaz();
+    if(elle) bildir('📅 Takvim güncellendi ('+sayi+' gün)');
+  }catch(e){ if(elle) bildir('Takvim güncellenemedi: '+e.message); }
+  finally{ takvimCalisiyor=false; if(takvimTekrar){ takvimTekrar=false; takvimSenkron(false); } }
+  cizTakvimAyar();
+}
+let takvimZamanlayici=null;
+function takvimPlanla(){ if(!veri.ayar.takvim) return; clearTimeout(takvimZamanlayici); takvimZamanlayici=setTimeout(()=>takvimSenkron(false),3000); }
+async function takvimAcKapa(acik){
+  if(acik){
+    veri.ayar.takvim=true;
+    try{ await tokenAl(); await takvimSenkron(true); kaydet(); }
+    catch(e){ veri.ayar.takvim=false; bildir('Takvim bağlanamadı: '+e.message); }
+  } else { veri.ayar.takvim=false; kaydet(); bildir('Takvim güncellemesi kapatıldı. İstersen "Arama Takip" takvimini Google Takvim\'den silebilirsin.'); }
+  cizTakvimAyar();
+}
+function takvimSaatDegisti(){ const v=document.getElementById('takvimSaat').value; if(v){ veri.ayar.takvimSaat=v; kaydet(); takvimPlanla(); bildir('Hatırlatma saati: '+v); } }
+function cizTakvimAyar(){
+  const c=document.getElementById('takvimAcik'); if(!c) return;
+  c.checked=!!veri.ayar.takvim;
+  document.getElementById('takvimSaat').value=veri.ayar.takvimSaat||'10:00';
+  document.getElementById('takvimDetay').classList.toggle('gizli',!veri.ayar.takvim);
+  document.getElementById('takvimDurum').textContent = veri.ayar.takvim ? ('Son güncelleme: '+(veri.ayar.takvimSon? tarihYaz(veri.ayar.takvimSon):'henüz yok')) : 'Kapalı';
+}
 
 /* ================== DİĞER ================== */
 function bildir(m){ const b=document.getElementById('bildirim'); b.textContent=m; b.style.display='block'; clearTimeout(b._t); b._t=setTimeout(()=>b.style.display='none',2500); }
@@ -538,10 +687,10 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) cizBugun
 if(veri.driveBagli){
   document.getElementById('giris').style.display='none';
   cizBugun();
-  if(tokenGecerli()) senkronize().then(cizBugun).catch(()=>durumYaz('hata')); else durumYaz('oturum');
+  if(tokenUygun()) senkronize().then(()=>{ cizBugun(); if(veri.ayar.takvim && veri.ayar.takvimSon!==bugunStr()) takvimSenkron(false); }).catch(()=>durumYaz('hata')); else durumYaz('oturum');
 } else cizBugun();
 // Oturum dolmuşsa ve kaydedilmemiş değişiklik varsa, kullanıcının dokunuşu sırasında oturumu yenile
-document.addEventListener('click',()=>{ if(veri.driveBagli && !tokenGecerli() && (veri.guncelleme||0)>(veri.sonYedek||0)) oturumuTazele(); });
+document.addEventListener('click',()=>{ if(veri.driveBagli && !tokenUygun() && ((veri.guncelleme||0)>(veri.sonYedek||0) || (veri.ayar.takvim && veri.ayar.takvimSon!==bugunStr()))) oturumuTazele(); });
 </script>
 </body>
 </html>
