@@ -285,7 +285,6 @@ function aradim(id){
   const k=bul(id); k.oncekiSon={sonArama:k.sonArama, ilkTahmin:k.ilkTahmin, erteleme:k.erteleme};
   k.sonArama=bugunStr(); k.arandiMi=true; k.ilkTahmin=false; k.erteleme=null;
   kaydet(); cizBugun(); bildir('👍 '+k.ad+' işaretlendi');
-  oturumuTazele(); // kullanıcı dokunuşu içinde: gerekirse Google oturumunu yeniler
 }
 function geriAl(id){
   const k=bul(id); if(k.oncekiSon){ Object.assign(k,k.oncekiSon); } k.arandiMi=false; delete k.oncekiSon;
@@ -407,7 +406,9 @@ function dosyaYukle(input){
    Telefondaki kopya sadece hızlı açılış içindir; çıkış yapınca silinir. */
 const DRIVE_KAPSAM='https://www.googleapis.com/auth/drive.appdata';
 const DRIVE_DOSYA='arama-takip-yedek.json';
-let token=null, tokenBitis=0;
+const TOKEN_ANAHTAR='aramaTakip_oturum';
+let token=null, tokenBitis=0, tokenIsteniyor=false;
+try{ const t=JSON.parse(localStorage.getItem(TOKEN_ANAHTAR)); if(t && t.tokenBitis>Date.now()){ token=t.token; tokenBitis=t.tokenBitis; } }catch(e){}
 
 function tokenGecerli(){ return token && Date.now() < tokenBitis-60000; }
 function tokenAl(){
@@ -416,9 +417,10 @@ function tokenAl(){
     if(tokenGecerli()) return coz(token);
     const istemci = google.accounts.oauth2.initTokenClient({
       client_id: CLIENT_ID, scope: DRIVE_KAPSAM,
-      callback: (c)=>{ if(c.error) return red(new Error(c.error)); token=c.access_token; tokenBitis=Date.now()+c.expires_in*1000; coz(token); },
-      error_callback: (e)=>red(new Error(e.type==='popup_closed'?'Giriş penceresi kapatıldı':(e.type||'giriş iptal')))
+      callback: (c)=>{ tokenIsteniyor=false; if(c.error) return red(new Error(c.error)); token=c.access_token; tokenBitis=Date.now()+c.expires_in*1000; try{localStorage.setItem(TOKEN_ANAHTAR,JSON.stringify({token,tokenBitis}))}catch(e){} coz(token); },
+      error_callback: (e)=>{ tokenIsteniyor=false; red(new Error(e.type==='popup_closed'?'Giriş penceresi kapatıldı':(e.type||'giriş iptal'))); }
     });
+    tokenIsteniyor=true;
     // Daha önce izin verildiyse pencere hızlıca açılıp kapanır
     istemci.requestAccessToken({prompt: veri.driveBagli ? '' : 'consent'});
   });
@@ -442,20 +444,23 @@ async function driveOku(){
 }
 
 /* --- Giriş: Drive'daki veriyle telefondakini karşılaştır, yeni olanı kullan --- */
-async function girisYap(){
-  document.getElementById('girisHata').textContent='';
-  try{
-    await tokenAl();
-    veri.driveBagli=true;
+async function senkronize(){
     const uzak=await driveOku();
     if(uzak && (uzak.guncelleme||0) >= (veri.guncelleme||0)){
       yedekUygula(uzak); veri.sonYedek=Date.now(); yerelYaz();
     } else if(veri.kisiler.length){
       await driveYedekle(false); // telefondaki daha yeni: Drive'a gönder
     }
-    yerelYaz();
+    yerelYaz(); durumYaz('kaydedildi');
+}
+async function girisYap(){
+  document.getElementById('girisHata').textContent='';
+  try{
+    await tokenAl();
+    veri.driveBagli=true;
+    await senkronize();
     document.getElementById('giris').style.display='none';
-    sayfa('bugun'); durumYaz('kaydedildi');
+    sayfa('bugun');
   }catch(e){ document.getElementById('girisHata').textContent='Giriş yapılamadı: '+e.message; }
 }
 
@@ -486,7 +491,7 @@ function otomatikYedekPlanla(){
 }
 // Google oturumu 1 saatte biter. Kullanıcı bir butona dokunduğunda sessizce yenilenir.
 function oturumuTazele(){
-  if(tokenGecerli()) return;
+  if(tokenGecerli() || tokenIsteniyor || !veri.driveBagli) return;
   tokenAl().then(()=>driveYedekle(false)).catch(()=>{});
 }
 async function driveGeriYukle(){
@@ -501,7 +506,7 @@ function cikisYap(){
   const kaydedilmemis = (veri.guncelleme||0) > (veri.sonYedek||0);
   if(!confirm((kaydedilmemis?'⚠️ Son değişiklikler henüz Drive\'a kaydedilmedi!\n\n':'')+'Çıkış yapılsın mı? Bu telefondaki kopya silinir, verilerin Drive\'da kalır.')) return;
   if(token && window.google) google.accounts.oauth2.revoke(token,()=>{});
-  token=null; localStorage.removeItem(ANAHTAR); location.reload();
+  token=null; localStorage.removeItem(ANAHTAR); localStorage.removeItem(TOKEN_ANAHTAR); location.reload();
 }
 // Durum: başlıkta küçük bir yazı
 let sonDurum='kaydedildi';
@@ -529,7 +534,14 @@ localStorage.setItem(ANAHTAR,JSON.stringify(veri));
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); // tarayıcıdan veriyi silmemesini iste
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) cizBugun(); });
-cizBugun();
+// Daha önce giriş yapıldıysa giriş ekranını gösterme
+if(veri.driveBagli){
+  document.getElementById('giris').style.display='none';
+  cizBugun();
+  if(tokenGecerli()) senkronize().then(cizBugun).catch(()=>durumYaz('hata')); else durumYaz('oturum');
+} else cizBugun();
+// Oturum dolmuşsa ve kaydedilmemiş değişiklik varsa, kullanıcının dokunuşu sırasında oturumu yenile
+document.addEventListener('click',()=>{ if(veri.driveBagli && !tokenGecerli() && (veri.guncelleme||0)>(veri.sonYedek||0)) oturumuTazele(); });
 </script>
 </body>
 </html>
