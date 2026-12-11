@@ -65,6 +65,7 @@
   .etiket{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;border:1px solid;white-space:nowrap}
   .etiket.secim{font-size:13px;padding:5px 10px;cursor:pointer}
   #etiketFiltre,#fEtiket{display:flex;flex-wrap:wrap;gap:6px}
+  .gecmis{padding:8px 10px;border-radius:8px;background:#f8fafc;margin-top:6px;font-size:13px}
   #bildirim{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:var(--yazi);color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;z-index:20;display:none;max-width:90%}
 </style>
 </head>
@@ -142,6 +143,13 @@
     </div>
 
     <div class="kart">
+      <b>💬 WhatsApp hazır mesajları</b>
+      <p class="alt">{ad} yazan yere kişinin adı otomatik gelir.</p>
+      <div id="sablonAyar"></div>
+      <div class="satir" style="margin-top:10px;align-items:flex-start"><textarea id="yeniSablon" rows="2" placeholder="Yeni mesaj, örn: Merhaba {ad}, ..."></textarea><button class="b-ana" onclick="sablonEkle()">+ Ekle</button></div>
+    </div>
+
+    <div class="kart">
       <b>🏷️ Etiketler</b>
       <p class="alt">Rengi değiştirmek için noktaya, adı değiştirmek için yazıya dokun.</p>
       <div id="etiketAyar"></div>
@@ -198,6 +206,25 @@
   </div>
 </div>
 
+<!-- Aradım sonrası görüşme notu -->
+<div class="modal" id="notModal" onclick="if(event.target===this)notKapat()">
+  <div class="ic">
+    <b id="notBaslik">Ne konuştunuz?</b>
+    <textarea id="notMetin" rows="3" placeholder="Örn: Ürünü sordu, cuma tekrar ara" style="margin-top:10px"></textarea>
+    <div class="butonlar"><button class="b-ana" onclick="notKaydet()">Kaydet</button><button class="b-gri" onclick="notKapat()">Notsuz geç</button></div>
+  </div>
+</div>
+
+<!-- WhatsApp şablon seçimi -->
+<div class="modal" id="waModal" onclick="if(event.target===this)this.classList.remove('acik')">
+  <div class="ic">
+    <b id="waBaslik">WhatsApp mesajı</b>
+    <div class="alt" style="margin-top:4px">Bir mesaja dokun, WhatsApp hazır yazılmış olarak açılır.</div>
+    <div id="waListe"></div>
+    <div class="butonlar"><button class="b-gri tam" onclick="document.getElementById('waModal').classList.remove('acik')">Vazgeç</button></div>
+  </div>
+</div>
+
 <!-- Kişi formu -->
 <div class="modal" id="modal" onclick="if(event.target===this)modalKapat()">
   <div class="ic">
@@ -209,8 +236,10 @@
     <label>Son aradığım tarih (bilmiyorsan boş bırak)</label><input id="fSon" type="date" onchange="yildizCiz()">
     <label>Sonraki arama tarihi (isteğe bağlı)</label><input id="fPlan" type="date">
     <div class="alt" id="fPlanBilgi"></div>
+    <label>Doğum günü (isteğe bağlı)</label><input id="fDogum" type="date">
     <label>Etiketler</label><div id="fEtiket" style="margin-top:6px"></div>
     <label>Not</label><textarea id="fNot" rows="2"></textarea>
+    <div id="fGecmis"></div>
     <div class="butonlar">
       <button class="b-ana" onclick="kisiKaydet()">Kaydet</button>
       <button class="b-gri" onclick="modalKapat()">Vazgeç</button>
@@ -235,15 +264,20 @@ const VARSAYILAN_ETIKETLER=[
   {id:'e3',ad:'Ekip üyesi',renk:'#9333ea'},
   {id:'e4',ad:'Ödeme bekleniyor',renk:'#f59e0b'},
   {id:'e5',ad:'Önemli',renk:'#dc2626'}];
+const VARSAYILAN_SABLONLAR=[
+  'Merhaba {ad}, seni aradım ama ulaşamadım. Müsait olduğunda dönebilir misin? 🙂',
+  'Merhaba {ad}, nasılsın? Uzun zamandır konuşamadık, bir ara sesli görüşelim mi?',
+  'Selam {ad}, bugün konuştuğumuz için teşekkürler. Aklına takılan bir şey olursa yazabilirsin.',
+  'İyi ki doğdun {ad}! 🎉 Nice mutlu ve sağlıklı yıllara.'];
 const ANAHTAR = 'aramaTakip_v1';
 
 let veri = yukle();
 function yukle(){
   try{
     const v = JSON.parse(localStorage.getItem(ANAHTAR));
-    if(v && v.kisiler){ v.ayar.siklik={...VARSAYILAN_SIKLIK, ...(v.ayar.siklik||{})}; if(!v.ayar.etiketler) v.ayar.etiketler=VARSAYILAN_ETIKETLER.map(e=>({...e})); return v; }
+    if(v && v.kisiler){ v.ayar.siklik={...VARSAYILAN_SIKLIK, ...(v.ayar.siklik||{})}; if(!v.ayar.etiketler) v.ayar.etiketler=VARSAYILAN_ETIKETLER.map(e=>({...e})); if(!v.ayar.sablonlar) v.ayar.sablonlar=[...VARSAYILAN_SABLONLAR]; return v; }
   }catch(e){}
-  return {kisiler:[], ayar:{siklik:{...VARSAYILAN_SIKLIK}, gunlukMax:0, etiketler:VARSAYILAN_ETIKETLER.map(e=>({...e}))}, guncelleme:0, sonYedek:0};
+  return {kisiler:[], ayar:{siklik:{...VARSAYILAN_SIKLIK}, gunlukMax:0, etiketler:VARSAYILAN_ETIKETLER.map(e=>({...e})), sablonlar:[...VARSAYILAN_SABLONLAR]}, guncelleme:0, sonYedek:0};
 }
 function kaydet(){
   veri.guncelleme = Date.now();
@@ -282,7 +316,9 @@ function bugununOdevi(){
   });
   const kalan = Math.max(0, gunlukKota() - aranan.length);
   const planlilar = vadesi.filter(k=>k.planli), digerleri = vadesi.filter(k=>!k.planli);
-  return {liste: planlilar.concat(digerleri.slice(0, Math.max(0, kalan-planlilar.length))), aranan, toplamBekleyen: vadesi.length};
+  const normalListe = planlilar.concat(digerleri.slice(0, Math.max(0, kalan-planlilar.length)));
+  const dogumlar = veri.kisiler.filter(k=>dogumMu(k,bugun) && !aranan.includes(k) && !normalListe.includes(k));
+  return {liste: dogumlar.concat(normalListe), aranan, toplamBekleyen: vadesi.length};
 }
 
 /* ================== EKRANLAR ================== */
@@ -314,10 +350,10 @@ function cizBugun(){
       const gec = gunFarki(siradaki(k),bugun);
       return `<div class="kart">
         <div class="kisi"><div><b>${guvenli(k.ad)}</b><div class="yildiz">${yildizYaz(k.yildiz)}</div>${etiketChip(k)}
-        ${k.planli?'<div class="alt" style="color:var(--ana);font-weight:600">📅 Planlı arama</div>':''}<div class="alt">Son arama: ${okunur(k.ilkTahmin?null:k.sonArama)}${gec>7?' • <span class="gecikti">'+gec+' gün gecikti</span>':''}</div>
-        ${k.not?`<div class="alt">📝 ${guvenli(k.not)}</div>`:''}</div></div>
+        ${dogumMu(k,bugun)?'<div class="alt" style="color:#db2777;font-weight:700">🎂 Bugün doğum günü!</div>':''}${k.planli?'<div class="alt" style="color:var(--ana);font-weight:600">📅 Planlı arama</div>':''}<div class="alt">Son arama: ${okunur(k.ilkTahmin?null:k.sonArama)}${gec>7?' • <span class="gecikti">'+gec+' gün gecikti</span>':''}</div>
+        ${k.not?`<div class="alt">📝 ${guvenli(k.not)}</div>`:''}${sonNot(k)}</div></div>
         <div class="butonlar">
-          ${k.tel?`<a class="btn b-acik" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞 Ara</a>`:''}
+          ${k.tel?`<a class="btn b-acik" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞 Ara</a>`:''}${waButon(k)}
           <button class="b-ana" onclick="aradim('${k.id}')">✅ Aradım</button>
           <button class="b-gri" onclick="ulasamadim('${k.id}')">⏭ Ulaşamadım</button>
         </div></div>`;
@@ -372,10 +408,10 @@ function cizTakvim(){
   const fark=gunFarki(bugun,seciliGun);
   const baslik=fark===0?'Bugün':fark===1?'Yarın':tarihYaz(seciliGun);
   const kisiler=liste.map(k=>`<div class="kisi" style="padding:8px 0;border-top:1px solid #f1f5f9">
-      <div onclick="kisiFormu('${k.id}')"><b style="font-size:15px">${guvenli(k.ad)}</b>${k.planli===seciliGun?' <span class="alt" style="color:var(--ana);font-weight:600">📅 planlı</span>':''}
+      <div onclick="kisiFormu('${k.id}')"><b style="font-size:15px">${guvenli(k.ad)}</b>${dogumMu(k,seciliGun)?' 🎂':''}${k.planli===seciliGun?' <span class="alt" style="color:var(--ana);font-weight:600">📅 planlı</span>':''}
       <div class="alt">${yildizYaz(k.yildiz)}${k.not?' • 📝 '+guvenli(k.not):''}</div>${etiketChip(k)}</div>
       <div style="display:flex;gap:6px">
-        ${k.tel?`<a class="btn b-acik" style="padding:6px 10px" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞</a>`:''}
+        ${k.tel?`<a class="btn b-acik" style="padding:6px 10px" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞</a>`:''}${waButon(k,true)}
         ${k.planli===seciliGun?`<button class="b-kirmizi" style="padding:6px 10px" onclick="plandanCikar('${k.id}')">✕</button>`:''}
       </div></div>`).join('');
   const bitti=seciliGun===bugun&&aranan.length?`<div class="alt" style="margin-top:6px">✅ Bugün aranan: ${aranan.map(k=>guvenli(k.ad)).join(', ')}</div>`:'';
@@ -417,7 +453,7 @@ function plandanCikar(id){
   const k=bul(id); k.planli=null; kaydet(); cizTakvim(); bildir(k.ad+' plandan çıkarıldı, normal sırasına döndü');
 }
 function cizAyarlar(){
-  cizEtiketAyar();
+  cizEtiketAyar(); cizSablonAyar();
   const s = veri.ayar.siklik;
   document.getElementById('sikliklar').innerHTML = SEVIYELER.map(y=>
     `<label>Seviye ${y} — <span class="yildiz">${yildizYaz(y)}</span></label><input type="number" min="1" id="sik${y}" value="${s[y]}" onchange="ayarKaydet()">`).join('');
@@ -444,14 +480,16 @@ function bul(id){ return veri.kisiler.find(k=>k.id===id); }
 function aradim(id){
   const k=bul(id); k.oncekiSon={sonArama:k.sonArama, ilkTahmin:k.ilkTahmin, erteleme:k.erteleme, planli:k.planli||null};
   k.sonArama=bugunStr(); k.arandiMi=true; k.ilkTahmin=false; k.erteleme=null; k.planli=null;
-  kaydet(); cizBugun(); bildir('👍 '+k.ad+' → sonraki arama: '+tarihYaz(siradaki(k)));
+  gecmisEkle(k,'aradi');
+  kaydet(); cizBugun(); bildir('👍 '+k.ad+' → sonraki arama: '+tarihYaz(siradaki(k))); notAc(k);
 }
 function geriAl(id){
   const k=bul(id); if(k.oncekiSon){ Object.assign(k,k.oncekiSon); } k.arandiMi=false; delete k.oncekiSon;
+  const son=(k.gecmis||[]).slice(-1)[0]; if(son && son.t===bugunStr() && son.tip==='aradi') k.gecmis.pop();
   kaydet(); cizBugun();
 }
 function ulasamadim(id){
-  const k=bul(id); k.erteleme=gunEkle(bugunStr(),2);
+  const k=bul(id); k.erteleme=gunEkle(bugunStr(),2); gecmisEkle(k,'ulasilamadi');
   kaydet(); cizBugun(); bildir(k.ad+' 2 gün sonraya ertelendi');
 }
 
@@ -462,6 +500,8 @@ function kisiFormu(id){
   document.getElementById('fAd').value = duzenlenen?.ad||'';
   document.getElementById('fTel').value = duzenlenen?.tel||'';
   document.getElementById('fNot').value = duzenlenen?.not||'';
+  document.getElementById('fDogum').value = duzenlenen?.dogum||'';
+  cizFormGecmis(duzenlenen);
   document.getElementById('fSon').value = duzenlenen && !duzenlenen.ilkTahmin ? duzenlenen.sonArama : '';
   document.getElementById('fPlan').value = duzenlenen?.planli || '';
   secYildiz = duzenlenen?.yildiz||3; yildizCiz();
@@ -484,7 +524,7 @@ function kisiKaydet(){
   const son=document.getElementById('fSon').value;
   const k = duzenlenen || {id:Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
   const yildizDegisti = duzenlenen && duzenlenen.yildiz!==secYildiz;
-  k.ad=ad; k.tel=document.getElementById('fTel').value.trim(); k.not=document.getElementById('fNot').value.trim(); k.yildiz=secYildiz; k.etiketler=[...secEtiketler];
+  k.ad=ad; k.tel=document.getElementById('fTel').value.trim(); k.not=document.getElementById('fNot').value.trim(); k.yildiz=secYildiz; k.etiketler=[...secEtiketler]; k.dogum=document.getElementById('fDogum').value||null;
   if(son){ k.sonArama=son; k.ilkTahmin=false; }
   else if(!duzenlenen || (yildizDegisti && k.ilkTahmin)){ k.sonArama=yayilmisTarih(secYildiz); k.ilkTahmin=true; }
   const plan=document.getElementById('fPlan').value; k.planli = (plan && plan>=bugunStr()) ? plan : null;
@@ -550,10 +590,10 @@ function csvOku(metin){
 }
 
 /* ================== DOSYA YEDEĞİ ================== */
-function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:1,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,etiketler:etiketler()}}); }
+function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:1,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,etiketler:etiketler(),sablonlar:sablonlar()}}); }
 function yedekUygula(obj){
   if(!obj || !Array.isArray(obj.kisiler)) throw new Error('Geçersiz yedek dosyası');
-  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik={...VARSAYILAN_SIKLIK, ...(obj.ayar.siklik||veri.ayar.siklik)}; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; if(obj.ayar.etiketler) veri.ayar.etiketler=obj.ayar.etiketler; }
+  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik={...VARSAYILAN_SIKLIK, ...(obj.ayar.siklik||veri.ayar.siklik)}; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; if(obj.ayar.etiketler) veri.ayar.etiketler=obj.ayar.etiketler; if(obj.ayar.sablonlar) veri.ayar.sablonlar=obj.ayar.sablonlar; }
   veri.guncelleme = obj.guncelleme || Date.now();
 }
 function dosyaIndir(){
@@ -744,8 +784,9 @@ function projeksiyon(gunSayisi){
       (gunFarki(b.sonraki,g)/siklik(b.k) - gunFarki(a.sonraki,g)/siklik(a.k)) || (b.k.yildiz-a.k.yildiz));
     const pl=vade.filter(x=>x.planli), dg=vade.filter(x=>!x.planli);
     const sec=pl.concat(dg.slice(0,Math.max(0,kota-pl.length)));
-    sec.forEach(x=>{ x.sonraki=gunEkle(g,siklik(x.k)); x.planli=false; });
-    sonuc.push({tarih:g, kisiler:sec.map(x=>x.k)});
+    const hepsi=kopya.filter(x=>dogumMu(x.k,g) && !sec.includes(x)).concat(sec);
+    hepsi.forEach(x=>{ x.sonraki=gunEkle(g,siklik(x.k)); x.planli=false; });
+    sonuc.push({tarih:g, kisiler:hepsi.map(x=>x.k)});
   }
   return sonuc;
 }
@@ -777,7 +818,7 @@ async function takvimSenkron(elle){
     let sayi=0;
     for(const gun of projeksiyon(GUN_SAYISI)){
       if(!gun.kisiler.length) continue;
-      const aciklama=gun.kisiler.map(k=>'• '+k.ad+' ('+aralikYaz(siklik(k))+')'+((k.etiketler||[]).map(etiketBul).filter(Boolean).map(e=>' 🏷️'+e.ad).join(''))+(k.tel?' – '+k.tel:'')+(k.planli===gun.tarih?' 📅 planlı':'')+(k.not?'\n   📝 '+k.not:'')).join('\n')+'\n\n🔗 Uygulamayı aç: '+link;
+      const aciklama=gun.kisiler.map(k=>'• '+k.ad+' ('+aralikYaz(siklik(k))+')'+((k.etiketler||[]).map(etiketBul).filter(Boolean).map(e=>' 🏷️'+e.ad).join(''))+(k.tel?' – '+k.tel:'')+(k.planli===gun.tarih?' 📅 planlı':'')+(dogumMu(k,gun.tarih)?' 🎂 doğum günü':'')+(k.not?'\n   📝 '+k.not:'')).join('\n')+'\n\n🔗 Uygulamayı aç: '+link;
       await driveIstek(`${T}/calendars/${cid}/events`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
         summary:'📞 Aranacaklar ('+gun.kisiler.length+')', description:aciklama,
         start:{dateTime:gun.tarih+'T'+saat+':00',timeZone:tz}, end:{dateTime:gun.tarih+'T'+saatEkle(saat,30)+':00',timeZone:tz},
@@ -863,6 +904,78 @@ function etiketSil(id){
   if(filtreEtiket===id) filtreEtiket=null;
   kaydet(); cizEtiketAyar();
 }
+
+/* ================== GÖRÜŞME NOTU VE GEÇMİŞ ================== */
+let notKisi=null;
+function simdiSaat(){ return new Date().toTimeString().slice(0,5); }
+function gecmisEkle(k,tip,not){ k.gecmis=k.gecmis||[]; k.gecmis.push({t:bugunStr(), s:simdiSaat(), tip, not:not||''}); }
+function notAc(k){
+  notKisi=k;
+  document.getElementById('notBaslik').textContent=k.ad+' — ne konuştunuz?';
+  document.getElementById('notMetin').value='';
+  document.getElementById('notModal').classList.add('acik');
+  setTimeout(()=>document.getElementById('notMetin').focus(),100);
+}
+function notKaydet(){
+  const t=document.getElementById('notMetin').value.trim();
+  if(notKisi && t){ const g=notKisi.gecmis; if(g&&g.length) g[g.length-1].not=t; kaydet(); cizBugun(); bildir('📝 Not kaydedildi'); }
+  notKapat();
+}
+function notKapat(){ notKisi=null; document.getElementById('notModal').classList.remove('acik'); }
+// Kartlarda en son görüşme notunu göster
+function sonNot(k){
+  const g=(k.gecmis||[]).filter(x=>x.not).slice(-1)[0];
+  return g ? `<div class="alt">💬 ${okunur(g.t)}: ${guvenli(g.not)}</div>` : '';
+}
+const GECMIS_SIMGE={aradi:'✅ Arandı', ulasilamadi:'⏭ Ulaşılamadı', whatsapp:'💬 WhatsApp'};
+function cizFormGecmis(k){
+  const g=(k&&k.gecmis)||[];
+  document.getElementById('fGecmis').innerHTML = g.length
+    ? '<label>Görüşme geçmişi</label>'+g.slice().reverse().slice(0,30).map(x=>`<div class="gecmis"><b>${GECMIS_SIMGE[x.tip]||x.tip}</b> <span class="alt">${tarihYaz(x.t)}${x.s?' '+x.s:''}</span>${x.not?`<div>${guvenli(x.not)}</div>`:''}</div>`).join('')
+    : '';
+}
+
+/* ================== WHATSAPP ================== */
+let waKisi=null;
+function waNumara(tel){
+  let d=(tel||'').replace(/\D/g,'');
+  if(d.startsWith('00')) d=d.slice(2);
+  else if(d.startsWith('0')) d='90'+d.slice(1);
+  else if(d.length===10 && d.startsWith('5')) d='90'+d;
+  return d;
+}
+function sablonlar(){ return veri.ayar.sablonlar||[]; }
+function sablonDoldur(m,k){ return m.replace(/\{ad\}/g,(k.ad||'').split(' ')[0]); }
+function waAc(id){
+  waKisi=bul(id);
+  document.getElementById('waBaslik').textContent=waKisi.ad+' — WhatsApp mesajı';
+  document.getElementById('waListe').innerHTML = sablonlar().map((m,i)=>`<div class="gecmis" style="cursor:pointer" onclick="waGonder(${i})">${guvenli(sablonDoldur(m,waKisi))}</div>`).join('')
+    + `<div class="gecmis" style="cursor:pointer;color:var(--gri)" onclick="waGonder(-1)">✏️ Boş mesaj (kendim yazacağım)</div>`;
+  document.getElementById('waModal').classList.add('acik');
+}
+function waGonder(i){
+  const k=waKisi; if(!k) return;
+  const metin = i>=0 ? sablonDoldur(sablonlar()[i],k) : '';
+  window.open('https://wa.me/'+waNumara(k.tel)+(metin?'?text='+encodeURIComponent(metin):''),'_blank');
+  gecmisEkle(k,'whatsapp', metin ? metin.slice(0,80)+(metin.length>80?'…':'') : '');
+  document.getElementById('waModal').classList.remove('acik'); waKisi=null;
+  kaydet();
+}
+function waButon(k,kucuk){ return k.tel ? `<button class="b-acik" style="${kucuk?'padding:6px 10px':''}" onclick="event.stopPropagation();waAc('${k.id}')">💬</button>` : ''; }
+// Ayarlar: şablon yönetimi
+function cizSablonAyar(){
+  document.getElementById('sablonAyar').innerHTML = sablonlar().map((m,i)=>`
+    <div class="satir" style="margin-top:8px;align-items:flex-start">
+      <textarea rows="2" onchange="sablonDuzenle(${i},this.value)">${guvenli(m)}</textarea>
+      <button class="b-kirmizi" onclick="sablonSil(${i})">✕</button>
+    </div>`).join('');
+}
+function sablonEkle(){ const t=document.getElementById('yeniSablon'); const m=t.value.trim(); if(!m) return; veri.ayar.sablonlar=sablonlar().concat(m); t.value=''; kaydet(); cizSablonAyar(); bildir('💬 Şablon eklendi'); }
+function sablonDuzenle(i,m){ m=m.trim(); if(!m) return; veri.ayar.sablonlar[i]=m; kaydet(); }
+function sablonSil(i){ if(!confirm('Bu şablon silinsin mi?')) return; veri.ayar.sablonlar.splice(i,1); kaydet(); cizSablonAyar(); }
+
+/* ================== DOĞUM GÜNÜ ================== */
+function dogumMu(k,tarih){ return !!(k.dogum && k.dogum.slice(5)===tarih.slice(5)); }
 /* ================== DİĞER ================== */
 function bildir(m){ const b=document.getElementById('bildirim'); b.textContent=m; b.style.display='block'; clearTimeout(b._t); b._t=setTimeout(()=>b.style.display='none',2500); }
 document.getElementById('ara').addEventListener('input',cizKisiler);
