@@ -53,6 +53,14 @@
   .satir{display:flex;gap:8px;align-items:center}
   .satir input{flex:1}
   .gizli{display:none}
+  .ay{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+  .ay-bas{text-align:center;font-size:11px;color:var(--gri);padding:2px 0}
+  .ay-gun{position:relative;text-align:center;padding:8px 0 14px;border-radius:8px;background:#f8fafc;font-size:14px;cursor:pointer}
+  .ay-gun.gecmis{opacity:.4}
+  .ay-gun.bugun{border:2px solid var(--ana);font-weight:700}
+  .ay-gun.secili{background:var(--ana);color:#fff}
+  .ay-say{position:absolute;bottom:2px;left:50%;transform:translateX(-50%);font-size:10px;background:var(--acik);color:var(--ana);border-radius:8px;padding:0 5px;font-weight:700}
+  .ay-gun.secili .ay-say{background:#fff}
   #bildirim{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:var(--yazi);color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;z-index:20;display:none;max-width:90%}
 </style>
 </head>
@@ -164,6 +172,17 @@
     </div>
     <label>ya da tarih seç</label>
     <div class="satir"><input type="date" id="planTarih"><button class="b-ana" onclick="planTarihSec()">Tamam</button></div>
+  </div>
+</div>
+
+<!-- Takvimden güne kişi ekleme penceresi -->
+<div class="modal" id="secModal" onclick="if(event.target===this)this.classList.remove('acik')">
+  <div class="ic">
+    <b id="secBaslik">Kimi arayacaksın?</b>
+    <input id="secAra" placeholder="🔍 Kişi ara..." oninput="cizSecListe()" style="margin-top:10px">
+    <div id="secListe" style="margin-top:6px"></div>
+    <div class="butonlar"><button class="b-acik tam" onclick="yeniKisiGune()">+ Yeni kişi oluştur</button>
+    <button class="b-gri tam" onclick="document.getElementById('secModal').classList.remove('acik')">Vazgeç</button></div>
   </div>
 </div>
 
@@ -300,26 +319,81 @@ function cizKisiler(){
     : '<div class="kart bos">Kişi bulunamadı</div>';
 }
 
-// Uygulama içi takvim: önümüzdeki 30 gün
+// Uygulama içi takvim: aylık görünüm + seçili günün listesi
+let takvimAy=null, seciliGun=null;
+const AYLAR=['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
+function takvimAyDegistir(n){ const [y,m]=takvimAy.split('-').map(Number); const d=new Date(y,m-1+n,1); takvimAy=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); cizTakvim(); }
+function gunSec(t){ seciliGun=t; cizTakvim(); }
 function cizTakvim(){
-  const gunler=projeksiyon(30), bugun=bugunStr(), aranan=bugununOdevi().aranan;
-  const baslik=t=>{ const f=gunFarki(bugun,t); return f===0?'Bugün':f===1?'Yarın':tarihYaz(t); };
-  const toplam=gunler.reduce((a,g)=>a+g.kisiler.length,0);
-  let html='<div class="kart"><b>Önümüzdeki 30 gün</b><div class="alt">Toplam '+toplam+' arama planlı • günde yaklaşık '+gunlukKota()+' kişi</div></div>';
-  html+=gunler.map(g=>{
-    const bugunMu=g.tarih===bugun;
-    const kisiler=g.kisiler.map(k=>`<div class="kisi" style="padding:8px 0;border-top:1px solid #f1f5f9" onclick="kisiFormu('${k.id}')">
-        <div><b style="font-size:15px">${guvenli(k.ad)}</b>${k.planli===g.tarih?' <span class="alt" style="color:var(--ana);font-weight:600">📅 planlı</span>':''}
-        <div class="alt">${yildizYaz(k.yildiz)}${k.not?' • 📝 '+guvenli(k.not):''}</div></div>
-        ${k.tel?`<a class="btn b-acik" style="padding:6px 10px" onclick="event.stopPropagation()" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞</a>`:''}
-      </div>`).join('');
-    const bitti=bugunMu&&aranan.length?`<div class="alt" style="margin-top:6px">✅ Bugün aranan: ${aranan.map(k=>guvenli(k.ad)).join(', ')}</div>`:'';
-    if(!g.kisiler.length && !bitti) return `<div class="kart" style="padding:10px 14px;opacity:.6"><div class="kisi"><b style="font-size:14px">${baslik(g.tarih)}</b><span class="alt">arama yok</span></div></div>`;
-    return `<div class="kart" ${bugunMu?'style="border:2px solid var(--ana)"':''}>
-      <div class="kisi"><b>${baslik(g.tarih)}</b><span class="alt">${g.kisiler.length} kişi</span></div>${kisiler}${bitti}</div>`;
-  }).join('');
-  if(!veri.kisiler.length) html='<div class="kart bos">Henüz kişi yok.</div>';
-  document.getElementById('takvimListe').innerHTML=html;
+  const bugun=bugunStr();
+  if(!takvimAy) takvimAy=bugun.slice(0,7);
+  if(!seciliGun) seciliGun=bugun;
+  const [y,m]=takvimAy.split('-').map(Number);
+  const ayGunSayisi=new Date(y,m,0).getDate();
+  const aySonu=takvimAy+'-'+String(ayGunSayisi).padStart(2,'0');
+  // Gösterilen ayın sonuna kadar (en az 30, en çok 400 gün) tahmin et
+  const ufuk=Math.min(400, Math.max(30, gunFarki(bugun,aySonu)+1, gunFarki(bugun,seciliGun)+1));
+  const harita={}; projeksiyon(ufuk).forEach(g=>harita[g.tarih]=g.kisiler);
+  const aranan=bugununOdevi().aranan;
+  // Ay ızgarası (Pazartesi başlar)
+  const ilkGun=(new Date(y,m-1,1).getDay()+6)%7;
+  let hucreler=['Pt','Sa','Ça','Pe','Cu','Ct','Pz'].map(g=>`<div class="ay-bas">${g}</div>`).join('');
+  for(let i=0;i<ilkGun;i++) hucreler+='<div></div>';
+  for(let d=1; d<=ayGunSayisi; d++){
+    const t=takvimAy+'-'+String(d).padStart(2,'0');
+    const n=(harita[t]||[]).length + (t===bugun?aranan.length:0);
+    const sinif=['ay-gun', t<bugun?'gecmis':'', t===bugun?'bugun':'', t===seciliGun?'secili':''].join(' ');
+    hucreler+=`<div class="${sinif}" onclick="gunSec('${t}')">${d}${n?`<span class="ay-say">${n}</span>`:''}</div>`;
+  }
+  // Seçili günün listesi
+  const liste=harita[seciliGun]||[];
+  const gecmis=seciliGun<bugun;
+  const fark=gunFarki(bugun,seciliGun);
+  const baslik=fark===0?'Bugün':fark===1?'Yarın':tarihYaz(seciliGun);
+  const kisiler=liste.map(k=>`<div class="kisi" style="padding:8px 0;border-top:1px solid #f1f5f9">
+      <div onclick="kisiFormu('${k.id}')"><b style="font-size:15px">${guvenli(k.ad)}</b>${k.planli===seciliGun?' <span class="alt" style="color:var(--ana);font-weight:600">📅 planlı</span>':''}
+      <div class="alt">${yildizYaz(k.yildiz)}${k.not?' • 📝 '+guvenli(k.not):''}</div></div>
+      <div style="display:flex;gap:6px">
+        ${k.tel?`<a class="btn b-acik" style="padding:6px 10px" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞</a>`:''}
+        ${k.planli===seciliGun?`<button class="b-kirmizi" style="padding:6px 10px" onclick="plandanCikar('${k.id}')">✕</button>`:''}
+      </div></div>`).join('');
+  const bitti=seciliGun===bugun&&aranan.length?`<div class="alt" style="margin-top:6px">✅ Bugün aranan: ${aranan.map(k=>guvenli(k.ad)).join(', ')}</div>`:'';
+  document.getElementById('takvimListe').innerHTML=`
+    <div class="kart">
+      <div class="kisi" style="margin-bottom:8px"><button class="b-gri" onclick="takvimAyDegistir(-1)">‹</button><b>${AYLAR[m-1]} ${y}</b><button class="b-gri" onclick="takvimAyDegistir(1)">›</button></div>
+      <div class="ay">${hucreler}</div>
+      <div class="alt" style="margin-top:8px">Bir güne dokun, o günün aramalarını gör ve kişi ekle.</div>
+    </div>
+    <div class="kart" style="border:2px solid var(--ana)">
+      <div class="kisi"><b>${baslik}</b><span class="alt">${liste.length} kişi</span></div>
+      ${kisiler || (gecmis?'':'<div class="alt" style="padding:8px 0">Bu gün için arama yok.</div>')}${bitti}
+      ${gecmis?'<div class="alt" style="padding:8px 0">Geçmiş bir gün.</div>':`<div class="butonlar"><button class="b-ana tam" onclick="gunEkleAc()">+ Bu güne kişi ekle</button></div>`}
+    </div>`;
+}
+// Seçili güne kişi ekleme penceresi
+function gunEkleAc(){
+  document.getElementById('secBaslik').textContent=tarihYaz(seciliGun)+' — kimi arayacaksın?';
+  document.getElementById('secAra').value=''; cizSecListe();
+  document.getElementById('secModal').classList.add('acik');
+}
+function cizSecListe(){
+  const q=document.getElementById('secAra').value.toLocaleLowerCase('tr');
+  const l=veri.kisiler.filter(k=>k.ad.toLocaleLowerCase('tr').includes(q)||(k.tel||'').includes(q)).sort((a,b)=>a.ad.localeCompare(b.ad,'tr')).slice(0,50);
+  document.getElementById('secListe').innerHTML = l.map(k=>`<div class="kisi" style="padding:10px 0;border-top:1px solid #f1f5f9" onclick="gunePlanla('${k.id}')">
+      <div><b style="font-size:15px">${guvenli(k.ad)}</b><div class="alt">${yildizYaz(k.yildiz)} • sıradaki: ${tarihYaz(siradaki(k))}</div></div><span style="font-size:22px;color:var(--ana)">+</span></div>`).join('')
+    || '<div class="alt" style="padding:10px 0">Kişi bulunamadı.</div>';
+}
+function gunePlanla(id){
+  const k=bul(id); k.planli=seciliGun; k.erteleme=null;
+  document.getElementById('secModal').classList.remove('acik');
+  kaydet(); cizTakvim(); bildir('📅 '+k.ad+' → '+tarihYaz(seciliGun));
+}
+function yeniKisiGune(){
+  document.getElementById('secModal').classList.remove('acik');
+  kisiFormu(); document.getElementById('fPlan').value=seciliGun;
+}
+function plandanCikar(id){
+  const k=bul(id); k.planli=null; kaydet(); cizTakvim(); bildir(k.ad+' plandan çıkarıldı, normal sırasına döndü');
 }
 function cizAyarlar(){
   const s = veri.ayar.siklik;
@@ -392,7 +466,7 @@ function kisiKaydet(){
   else if(!duzenlenen || (yildizDegisti && k.ilkTahmin)){ k.sonArama=yayilmisTarih(secYildiz); k.ilkTahmin=true; }
   const plan=document.getElementById('fPlan').value; k.planli = (plan && plan>=bugunStr()) ? plan : null;
   if(!duzenlenen) veri.kisiler.push(k);
-  kaydet(); modalKapat(); cizKisiler(); bildir('Kaydedildi');
+  kaydet(); modalKapat(); cizKisiler(); if(!document.getElementById('s-takvim').classList.contains('gizli')) cizTakvim(); bildir('Kaydedildi');
 }
 function kisiSil(){
   if(!confirm(duzenlenen.ad+' silinsin mi?')) return;
