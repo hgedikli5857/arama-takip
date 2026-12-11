@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arama Takip</title>
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Arama Takip">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  :root{--ana:#0f766e;--acik:#ccfbf1;--zemin:#f8fafc;--yazi:#0f172a;--gri:#64748b;--kirmizi:#dc2626;--sari:#f59e0b}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--zemin);color:var(--yazi);padding-bottom:80px}
+  header{background:var(--ana);color:#fff;padding:16px;padding-top:calc(16px + env(safe-area-inset-top))}
+  header h1{font-size:20px}
+  header p{font-size:13px;opacity:.85;margin-top:4px}
+  main{padding:12px;max-width:640px;margin:0 auto}
+  .kart{background:#fff;border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .kisi{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .kisi b{font-size:16px}
+  .alt{font-size:12px;color:var(--gri);margin-top:3px}
+  .yildiz{color:var(--sari);font-size:13px;letter-spacing:1px}
+  .butonlar{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+  button,.btn{border:none;border-radius:8px;padding:10px 12px;font-size:14px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
+  .b-ana{background:var(--ana);color:#fff}
+  .b-acik{background:var(--acik);color:var(--ana)}
+  .b-gri{background:#e2e8f0;color:var(--yazi)}
+  .b-kirmizi{background:#fee2e2;color:var(--kirmizi)}
+  .tam{width:100%}
+  nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;border-top:1px solid #e2e8f0;padding-bottom:env(safe-area-inset-bottom)}
+  nav button{flex:1;background:none;border-radius:0;padding:12px 4px;font-size:12px;color:var(--gri)}
+  nav button.aktif{color:var(--ana)}
+  nav span{display:block;font-size:20px}
+  input,select,textarea{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px;margin-top:4px;background:#fff}
+  label{display:block;font-size:13px;color:var(--gri);margin-top:10px}
+  .yildiz-sec{display:flex;gap:4px;margin-top:6px}
+  .yildiz-sec button{background:#f1f5f9;font-size:20px;padding:6px 8px;color:#cbd5e1}
+  .yildiz-sec button.on{color:var(--sari)}
+  .bos{text-align:center;color:var(--gri);padding:30px 10px}
+  .ilerleme{height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;margin-top:8px}
+  .ilerleme div{height:100%;background:var(--ana)}
+  .durum{font-size:13px;padding:10px;border-radius:8px;margin-bottom:10px}
+  .uyari{background:#fef3c7;color:#92400e}
+  .basari{background:#dcfce7;color:#166534}
+  .gecikti{color:var(--kirmizi);font-weight:600}
+  h2{font-size:16px;margin:14px 4px 8px}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;align-items:flex-end;justify-content:center;z-index:10}
+  .modal.acik{display:flex}
+  .modal .ic{background:#fff;width:100%;max-width:640px;border-radius:16px 16px 0 0;padding:16px;max-height:90vh;overflow:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+  .satir{display:flex;gap:8px;align-items:center}
+  .satir input{flex:1}
+  .gizli{display:none}
+  #bildirim{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:var(--yazi);color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;z-index:20;display:none;max-width:90%}
+</style>
+</head>
+<body>
+<header>
+  <h1>📞 Arama Takip</h1>
+  <p id="ustBilgi">Hâl hatır sormayı unutma</p>
+</header>
+<div id="bildirim"></div>
+
+<!-- Giriş ekranı: Google ile girmeden uygulama açılmaz -->
+<div id="giris" style="position:fixed;inset:0;background:var(--zemin);z-index:15;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center">
+  <div style="font-size:56px">📞</div>
+  <h1 style="margin:10px 0 6px">Arama Takip</h1>
+  <p class="alt" style="font-size:15px;max-width:320px">Kimi ne zaman araman gerektiğini her gün söyler. Bilgilerin kendi Google Drive'ında saklanır.</p>
+  <button class="b-ana" style="margin-top:24px;padding:14px 22px;font-size:16px" onclick="girisYap()">Google ile giriş yap</button>
+  <p id="girisHata" class="alt" style="margin-top:12px;color:var(--kirmizi)"></p>
+</div>
+
+<main>
+  <!-- BUGÜN -->
+  <section id="s-bugun">
+    <div id="yedekUyari"></div>
+    <div class="kart">
+      <div class="kisi"><b>Bugünün ödevi</b><span id="sayac" class="alt"></span></div>
+      <div class="ilerleme"><div id="bar" style="width:0%"></div></div>
+    </div>
+    <div id="odevListe"></div>
+    <h2 id="bittiBaslik" class="gizli">✅ Bugün aradıkların</h2>
+    <div id="bittiListe"></div>
+  </section>
+
+  <!-- KİŞİLER -->
+  <section id="s-kisiler" class="gizli">
+    <div class="satir" style="margin-bottom:10px">
+      <input id="ara" placeholder="🔍 Kişi ara...">
+      <button class="b-ana" onclick="kisiFormu()">+ Ekle</button>
+    </div>
+    <div id="kisiListe"></div>
+  </section>
+
+  <!-- AYARLAR -->
+  <section id="s-ayarlar" class="gizli">
+    <div class="kart">
+      <b>☁️ Hesap ve Drive</b>
+      <div id="driveDurum" class="alt" style="margin-top:6px"></div>
+      <div class="butonlar">
+        <button class="b-acik" onclick="driveYedekle(true)">Şimdi kaydet</button>
+        <button class="b-gri" onclick="driveGeriYukle()">Drive'dan yeniden yükle</button>
+        <button class="b-kirmizi" onclick="cikisYap()">Çıkış yap</button>
+      </div>
+    </div>
+
+    <div class="kart">
+      <b>⭐ Yıldız → arama sıklığı (gün)</b>
+      <div id="sikliklar"></div>
+      <label>Günde en fazla kaç kişi (0 = otomatik)</label>
+      <input id="gunlukMax" type="number" min="0" onchange="ayarKaydet()">
+    </div>
+
+    <div class="kart">
+      <b>📥 Rehberden içe aktar</b>
+      <p class="alt">Telefon rehberinden dışa aktardığın .vcf (vCard) ya da .csv dosyasını seç. Herkes başta 3 yıldız alır, sonra değiştirebilirsin.</p>
+      <input type="file" id="iceAktarDosya" accept=".vcf,.csv,text/vcard,text/csv" onchange="iceAktar(this)">
+    </div>
+
+    <div class="kart">
+      <b>💾 Ek yedek (dosya olarak indir)</b>
+      <div class="butonlar">
+        <button class="b-gri" onclick="dosyaIndir()">Yedeği indir</button>
+        <button class="b-gri" onclick="document.getElementById('dosyaYukle').click()">Yedeği yükle</button>
+        <input type="file" id="dosyaYukle" class="gizli" accept=".json" onchange="dosyaYukle(this)">
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button id="n-bugun" class="aktif" onclick="sayfa('bugun')"><span>📋</span>Bugün</button>
+  <button id="n-kisiler" onclick="sayfa('kisiler')"><span>👥</span>Kişiler</button>
+  <button id="n-ayarlar" onclick="sayfa('ayarlar')"><span>⚙️</span>Ayarlar</button>
+</nav>
+
+<!-- Kişi formu -->
+<div class="modal" id="modal" onclick="if(event.target===this)modalKapat()">
+  <div class="ic">
+    <b id="formBaslik">Yeni kişi</b>
+    <label>Ad soyad</label><input id="fAd">
+    <label>Telefon</label><input id="fTel" type="tel">
+    <label>Önem (yıldız)</label><div class="yildiz-sec" id="fYildiz"></div>
+    <div class="alt" id="fSiklik"></div>
+    <label>Son aradığım tarih (bilmiyorsan boş bırak)</label><input id="fSon" type="date">
+    <label>Not</label><textarea id="fNot" rows="2"></textarea>
+    <div class="butonlar">
+      <button class="b-ana" onclick="kisiKaydet()">Kaydet</button>
+      <button class="b-gri" onclick="modalKapat()">Vazgeç</button>
+      <button class="b-kirmizi gizli" id="fSil" onclick="kisiSil()">Sil</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================== GOOGLE AYARI ==================
+   Google Cloud'da oluşturduğun Client ID'yi buraya bir kez yapıştır. Kullanıcı bunu hiç görmez. */
+const CLIENT_ID = 'BURAYA_CLIENT_ID_YAPISTIR.apps.googleusercontent.com';
+
+/* ================== VERİ ================== */
+// Yıldız -> kaç günde bir aranacak (Ayarlar'dan değiştirilebilir)
+const VARSAYILAN_SIKLIK = {6:30, 5:60, 4:90, 3:180, 2:365, 1:730};
+const ANAHTAR = 'aramaTakip_v1';
+
+let veri = yukle();
+function yukle(){
+  try{
+    const v = JSON.parse(localStorage.getItem(ANAHTAR));
+    if(v && v.kisiler) return v;
+  }catch(e){}
+  return {kisiler:[], ayar:{siklik:{...VARSAYILAN_SIKLIK}, gunlukMax:0}, guncelleme:0, sonYedek:0};
+}
+function kaydet(){
+  veri.guncelleme = Date.now();
+  localStorage.setItem(ANAHTAR, JSON.stringify(veri));
+  otomatikYedekPlanla();
+}
+
+/* ================== TARİH YARDIMCILARI ================== */
+// Tarihleri "YYYY-MM-DD" metni olarak tutuyoruz (saat dilimi sorunu olmasın diye)
+function bugunStr(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function gunEkle(str,n){ const [y,m,d]=str.split('-').map(Number); const t=new Date(y,m-1,d+n); return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); }
+function gunFarki(a,b){ const p=s=>{const [y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)}; return Math.round((p(b)-p(a))/86400000); }
+function okunur(str){ if(!str) return 'hiç'; const f=gunFarki(str,bugunStr()); if(f===0)return 'bugün'; if(f===1)return 'dün'; if(f<30)return f+' gün önce'; if(f<365)return Math.round(f/30)+' ay önce'; return (f/365).toFixed(1).replace('.0','')+' yıl önce'; }
+
+/* ================== GÜNLÜK ÖDEV MANTIĞI ================== */
+function siklik(k){ return veri.ayar.siklik[k.yildiz] || 180; }
+// Sıradaki arama tarihi = son arama + yıldızın süresi (erteleme varsa o)
+function siradaki(k){
+  const normal = gunEkle(k.sonArama, siklik(k));
+  return (k.erteleme && k.erteleme > normal) ? k.erteleme : normal;
+}
+// Günlük kota: tüm kişilerin "günlük yükü" toplamı (örn. 90 günde bir aranan 1 kişi = 1/90)
+function gunlukKota(){
+  if(veri.ayar.gunlukMax > 0) return veri.ayar.gunlukMax;
+  const yuk = veri.kisiler.reduce((t,k)=>t+1/siklik(k),0);
+  return Math.max(1, Math.ceil(yuk));
+}
+function bugununOdevi(){
+  const bugun = bugunStr();
+  const aranan = veri.kisiler.filter(k=>k.sonArama===bugun && k.arandiMi);
+  const vadesi = veri.kisiler.filter(k=>!(k.sonArama===bugun && k.arandiMi) && siradaki(k)<=bugun && !(k.erteleme && k.erteleme>bugun));
+  // Öncelik: en çok gecikmiş (süresine oranla), eşitlikte yıldızı yüksek olan
+  vadesi.sort((a,b)=>{
+    const ga = gunFarki(siradaki(a),bugun)/siklik(a), gb = gunFarki(siradaki(b),bugun)/siklik(b);
+    return (gb-ga) || (b.yildiz-a.yildiz);
+  });
+  const kalan = Math.max(0, gunlukKota() - aranan.length);
+  return {liste: vadesi.slice(0,kalan), aranan, toplamBekleyen: vadesi.length};
+}
+
+/* ================== EKRANLAR ================== */
+function yildizYaz(n){ return '★'.repeat(n)+'☆'.repeat(6-n); }
+function guvenli(s){ return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function cizBugun(){
+  const {liste, aranan, toplamBekleyen} = bugununOdevi();
+  const hedef = liste.length + aranan.length;
+  document.getElementById('sayac').textContent = aranan.length+' / '+hedef;
+  document.getElementById('bar').style.width = hedef? (aranan.length/hedef*100)+'%' : '0%';
+
+  const ol = document.getElementById('odevListe');
+  if(!veri.kisiler.length){
+    ol.innerHTML = '<div class="kart bos">Henüz kişi yok.<br><br><button class="b-ana" onclick="sayfa(\'kisiler\');kisiFormu()">İlk kişiyi ekle</button><br><br><span class="alt">ya da Ayarlar → Rehberden içe aktar</span></div>';
+  } else if(!liste.length){
+    ol.innerHTML = '<div class="kart bos">🎉 Bugünün ödevi tamam!</div>';
+  } else {
+    const bugun=bugunStr();
+    ol.innerHTML = liste.map(k=>{
+      const gec = gunFarki(siradaki(k),bugun);
+      return `<div class="kart">
+        <div class="kisi"><div><b>${guvenli(k.ad)}</b><div class="yildiz">${yildizYaz(k.yildiz)}</div>
+        <div class="alt">Son arama: ${okunur(k.ilkTahmin?null:k.sonArama)}${gec>7?' • <span class="gecikti">'+gec+' gün gecikti</span>':''}</div>
+        ${k.not?`<div class="alt">📝 ${guvenli(k.not)}</div>`:''}</div></div>
+        <div class="butonlar">
+          ${k.tel?`<a class="btn b-acik" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞 Ara</a>`:''}
+          <button class="b-ana" onclick="aradim('${k.id}')">✅ Aradım</button>
+          <button class="b-gri" onclick="ulasamadim('${k.id}')">⏭ Ulaşamadım</button>
+        </div></div>`;
+    }).join('');
+  }
+  document.getElementById('bittiBaslik').classList.toggle('gizli', !aranan.length);
+  document.getElementById('bittiListe').innerHTML = aranan.map(k=>`<div class="kart"><div class="kisi"><b>${guvenli(k.ad)}</b><button class="b-gri" onclick="geriAl('${k.id}')">Geri al</button></div></div>`).join('');
+  yedekUyarisi(); durumYaz(sonDurum);
+}
+
+function cizKisiler(){
+  const q = document.getElementById('ara').value.toLocaleLowerCase('tr');
+  const l = veri.kisiler.filter(k=>k.ad.toLocaleLowerCase('tr').includes(q) || (k.tel||'').includes(q))
+    .sort((a,b)=>b.yildiz-a.yildiz || a.ad.localeCompare(b.ad,'tr'));
+  document.getElementById('kisiListe').innerHTML = l.length ? l.map(k=>`
+    <div class="kart" onclick="kisiFormu('${k.id}')"><div class="kisi"><div><b>${guvenli(k.ad)}</b>
+    <div class="alt">${guvenli(k.tel||'')} • sıradaki: ${siradaki(k)}</div></div>
+    <span class="yildiz">${yildizYaz(k.yildiz)}</span></div></div>`).join('')
+    : '<div class="kart bos">Kişi bulunamadı</div>';
+}
+
+function cizAyarlar(){
+  const s = veri.ayar.siklik;
+  document.getElementById('sikliklar').innerHTML = [6,5,4,3,2,1].map(y=>
+    `<label><span class="yildiz">${yildizYaz(y)}</span></label><input type="number" min="1" id="sik${y}" value="${s[y]}" onchange="ayarKaydet()">`).join('');
+  document.getElementById('gunlukMax').value = veri.ayar.gunlukMax||0;
+  driveDurumYaz();
+}
+function ayarKaydet(){
+  [6,5,4,3,2,1].forEach(y=>{ const v=parseInt(document.getElementById('sik'+y).value); if(v>0) veri.ayar.siklik[y]=v; });
+  veri.ayar.gunlukMax = Math.max(0, parseInt(document.getElementById('gunlukMax').value)||0);
+  kaydet(); bildir('Ayarlar kaydedildi');
+}
+
+function sayfa(ad){
+  ['bugun','kisiler','ayarlar'].forEach(s=>{
+    document.getElementById('s-'+s).classList.toggle('gizli', s!==ad);
+    document.getElementById('n-'+s).classList.toggle('aktif', s===ad);
+  });
+  if(ad==='bugun') cizBugun(); if(ad==='kisiler') cizKisiler(); if(ad==='ayarlar') cizAyarlar();
+  window.scrollTo(0,0);
+}
+
+/* ================== İŞLEMLER ================== */
+function bul(id){ return veri.kisiler.find(k=>k.id===id); }
+function aradim(id){
+  const k=bul(id); k.oncekiSon={sonArama:k.sonArama, ilkTahmin:k.ilkTahmin, erteleme:k.erteleme};
+  k.sonArama=bugunStr(); k.arandiMi=true; k.ilkTahmin=false; k.erteleme=null;
+  kaydet(); cizBugun(); bildir('👍 '+k.ad+' işaretlendi');
+  oturumuTazele(); // kullanıcı dokunuşu içinde: gerekirse Google oturumunu yeniler
+}
+function geriAl(id){
+  const k=bul(id); if(k.oncekiSon){ Object.assign(k,k.oncekiSon); } k.arandiMi=false; delete k.oncekiSon;
+  kaydet(); cizBugun();
+}
+function ulasamadim(id){
+  const k=bul(id); k.erteleme=gunEkle(bugunStr(),2);
+  kaydet(); cizBugun(); bildir(k.ad+' 2 gün sonraya ertelendi');
+}
+
+let duzenlenen=null, secYildiz=3;
+function kisiFormu(id){
+  duzenlenen = id? bul(id) : null;
+  document.getElementById('formBaslik').textContent = duzenlenen?'Kişiyi düzenle':'Yeni kişi';
+  document.getElementById('fAd').value = duzenlenen?.ad||'';
+  document.getElementById('fTel').value = duzenlenen?.tel||'';
+  document.getElementById('fNot').value = duzenlenen?.not||'';
+  document.getElementById('fSon').value = duzenlenen && !duzenlenen.ilkTahmin ? duzenlenen.sonArama : '';
+  secYildiz = duzenlenen?.yildiz||3; yildizCiz();
+  document.getElementById('fSil').classList.toggle('gizli',!duzenlenen);
+  document.getElementById('modal').classList.add('acik');
+}
+function yildizCiz(){
+  document.getElementById('fYildiz').innerHTML=[1,2,3,4,5,6].map(i=>`<button class="${i<=secYildiz?'on':''}" onclick="secYildiz=${i};yildizCiz()">★</button>`).join('');
+  const g=veri.ayar.siklik[secYildiz];
+  document.getElementById('fSiklik').textContent='→ '+(g%365===0?(g/365)+' yılda':g%30===0?(g/30)+' ayda':g+' günde')+' bir aranacak';
+}
+function modalKapat(){ document.getElementById('modal').classList.remove('acik'); }
+// Son arama tarihi bilinmeyenleri süreye yayıyoruz ki hepsi aynı gün düşmesin
+function yayilmisTarih(yildiz){ const s=veri.ayar.siklik[yildiz]||180; return gunEkle(bugunStr(), -Math.floor(Math.random()*s)); }
+function kisiKaydet(){
+  const ad=document.getElementById('fAd').value.trim(); if(!ad){ bildir('Ad yazmalısın'); return; }
+  const son=document.getElementById('fSon').value;
+  const k = duzenlenen || {id:Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
+  const yildizDegisti = duzenlenen && duzenlenen.yildiz!==secYildiz;
+  k.ad=ad; k.tel=document.getElementById('fTel').value.trim(); k.not=document.getElementById('fNot').value.trim(); k.yildiz=secYildiz;
+  if(son){ k.sonArama=son; k.ilkTahmin=false; }
+  else if(!duzenlenen || (yildizDegisti && k.ilkTahmin)){ k.sonArama=yayilmisTarih(secYildiz); k.ilkTahmin=true; }
+  if(!duzenlenen) veri.kisiler.push(k);
+  kaydet(); modalKapat(); cizKisiler(); bildir('Kaydedildi');
+}
+function kisiSil(){
+  if(!confirm(duzenlenen.ad+' silinsin mi?')) return;
+  veri.kisiler=veri.kisiler.filter(k=>k!==duzenlenen); kaydet(); modalKapat(); cizKisiler();
+}
+
+/* ================== REHBERDEN İÇE AKTARMA ================== */
+function iceAktar(input){
+  const f=input.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{
+    const metin=r.result; let yeni=[];
+    if(/BEGIN:VCARD/i.test(metin)) yeni=vcfOku(metin); else yeni=csvOku(metin);
+    const mevcutTel=new Set(veri.kisiler.map(k=>(k.tel||'').replace(/\D/g,'').slice(-10)).filter(Boolean));
+    let eklenen=0;
+    yeni.forEach(y=>{
+      const t=(y.tel||'').replace(/\D/g,'').slice(-10);
+      if(!y.ad || (t && mevcutTel.has(t))) return;
+      mevcutTel.add(t);
+      veri.kisiler.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), ad:y.ad, tel:y.tel||'', not:'', yildiz:3, sonArama:yayilmisTarih(3), ilkTahmin:true});
+      eklenen++;
+    });
+    kaydet(); input.value=''; bildir(eklenen+' kişi eklendi. Kişiler sekmesinden yıldızlarını ayarla.');
+  };
+  r.readAsText(f,'UTF-8');
+}
+function vcfOku(metin){
+  const sonuc=[];
+  metin.replace(/\r\n[ \t]/g,'').split(/BEGIN:VCARD/i).slice(1).forEach(kart=>{
+    let ad='',tel='';
+    kart.split(/\r?\n/).forEach(s=>{
+      const [anahtar,...deg]=s.split(':'); const d=deg.join(':').trim(); const a=anahtar.toUpperCase();
+      if(a.startsWith('FN')&&!ad) ad=qpCoz(d,a);
+      if(a.startsWith('N')&&!a.startsWith('NOTE')&&!a.startsWith('NICK')&&!ad){ const p=qpCoz(d,a).split(';'); ad=[p[1],p[0]].filter(Boolean).join(' '); }
+      if(a.startsWith('TEL')&&!tel) tel=d;
+    });
+    if(ad) sonuc.push({ad,tel});
+  });
+  return sonuc;
+}
+function qpCoz(d,a){ // Android eski rehberlerinde Türkçe karakterler "quoted-printable" gelir
+  if(!/QUOTED-PRINTABLE/.test(a)) return d;
+  try{ const bayt=d.replace(/=$/,'').match(/=[0-9A-F]{2}|./gi).map(p=>p[0]==='='&&p.length===3?parseInt(p.slice(1),16):p.charCodeAt(0)); return new TextDecoder().decode(new Uint8Array(bayt)); }catch(e){ return d; }
+}
+function csvOku(metin){
+  const satirlar=metin.split(/\r?\n/).filter(s=>s.trim()); if(!satirlar.length) return [];
+  const ayr=satirlar[0].includes(';')?';':',';
+  const bas=satirlar[0].split(ayr).map(s=>s.replace(/"/g,'').toLowerCase());
+  let iAd=bas.findIndex(h=>/^(name|ad|isim|ad soyad|first name|given name)/.test(h));
+  let iSoy=bas.findIndex(h=>/^(last name|family name|soyad)/.test(h));
+  let iTel=bas.findIndex(h=>/(phone|tel)/.test(h));
+  const basliksiz = iAd<0 && iTel<0;
+  if(basliksiz){ iAd=0; iTel=1; }
+  return satirlar.slice(basliksiz?0:1).map(s=>{
+    const c=s.split(ayr).map(x=>x.replace(/^"|"$/g,'').trim());
+    return {ad:[c[iAd],iSoy>=0?c[iSoy]:''].filter(Boolean).join(' '), tel:c[iTel]||''};
+  });
+}
+
+/* ================== DOSYA YEDEĞİ ================== */
+function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:1,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax}}); }
+function yedekUygula(obj){
+  if(!obj || !Array.isArray(obj.kisiler)) throw new Error('Geçersiz yedek dosyası');
+  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik=obj.ayar.siklik||veri.ayar.siklik; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; }
+  veri.guncelleme = obj.guncelleme || Date.now();
+}
+function dosyaIndir(){
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([yedekVerisi()],{type:'application/json'}));
+  a.download='arama-takip-yedek-'+bugunStr()+'.json'; a.click();
+}
+function dosyaYukle(input){
+  const f=input.files[0]; if(!f) return;
+  f.text().then(t=>{ const o=JSON.parse(t); if(!confirm(o.kisiler.length+' kişilik yedek yüklensin mi? Mevcut liste silinir.'))return; yedekUygula(o); kaydet(); bildir('Yedek yüklendi'); sayfa('bugun'); })
+   .catch(e=>bildir('Hata: '+e.message)); input.value='';
+}
+
+/* ================== GOOGLE DRIVE (ANA DEPO) ==================
+   Tüm veriler kullanıcının Drive'ındaki gizli uygulama klasöründe (appDataFolder) tutulur.
+   Telefondaki kopya sadece hızlı açılış içindir; çıkış yapınca silinir. */
+const DRIVE_KAPSAM='https://www.googleapis.com/auth/drive.appdata';
+const DRIVE_DOSYA='arama-takip-yedek.json';
+let token=null, tokenBitis=0;
+
+function tokenGecerli(){ return token && Date.now() < tokenBitis-60000; }
+function tokenAl(){
+  return new Promise((coz,red)=>{
+    if(!(window.google && google.accounts && google.accounts.oauth2)) return red(new Error('Google yüklenemedi, internetini kontrol et'));
+    if(tokenGecerli()) return coz(token);
+    const istemci = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID, scope: DRIVE_KAPSAM,
+      callback: (c)=>{ if(c.error) return red(new Error(c.error)); token=c.access_token; tokenBitis=Date.now()+c.expires_in*1000; coz(token); },
+      error_callback: (e)=>red(new Error(e.type==='popup_closed'?'Giriş penceresi kapatıldı':(e.type||'giriş iptal')))
+    });
+    // Daha önce izin verildiyse pencere hızlıca açılıp kapanır
+    istemci.requestAccessToken({prompt: veri.driveBagli ? '' : 'consent'});
+  });
+}
+async function driveIstek(url, secenek={}){
+  if(!tokenGecerli()) throw new Error('oturum');
+  const r=await fetch(url,{...secenek, headers:{...(secenek.headers||{}), Authorization:'Bearer '+token}});
+  if(r.status===401){ token=null; throw new Error('oturum'); }
+  if(!r.ok) throw new Error('Drive hatası '+r.status);
+  return r;
+}
+async function driveDosyaBul(){
+  const q=encodeURIComponent("name='"+DRIVE_DOSYA+"'");
+  const r=await driveIstek('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id,modifiedTime)&q='+q);
+  const j=await r.json(); return j.files && j.files[0];
+}
+async function driveOku(){
+  const f=await driveDosyaBul(); if(!f) return null;
+  const r=await driveIstek(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`);
+  return r.json();
+}
+
+/* --- Giriş: Drive'daki veriyle telefondakini karşılaştır, yeni olanı kullan --- */
+async function girisYap(){
+  document.getElementById('girisHata').textContent='';
+  try{
+    await tokenAl();
+    veri.driveBagli=true;
+    const uzak=await driveOku();
+    if(uzak && (uzak.guncelleme||0) >= (veri.guncelleme||0)){
+      yedekUygula(uzak); veri.sonYedek=Date.now(); yerelYaz();
+    } else if(veri.kisiler.length){
+      await driveYedekle(false); // telefondaki daha yeni: Drive'a gönder
+    }
+    yerelYaz();
+    document.getElementById('giris').style.display='none';
+    sayfa('bugun'); durumYaz('kaydedildi');
+  }catch(e){ document.getElementById('girisHata').textContent='Giriş yapılamadı: '+e.message; }
+}
+
+/* --- Kaydetme: her değişiklikten 2 sn sonra Drive'a yazılır --- */
+let yedekleniyor=false, tekrarGerek=false;
+async function driveYedekle(elle){
+  if(yedekleniyor){ tekrarGerek=true; return; } yedekleniyor=true; durumYaz('kaydediliyor');
+  try{
+    const mevcut=await driveDosyaBul();
+    const sinir='sinir'+Date.now();
+    const meta = mevcut? {} : {name:DRIVE_DOSYA, parents:['appDataFolder']};
+    const govde=`--${sinir}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${sinir}\r\nContent-Type: application/json\r\n\r\n${yedekVerisi()}\r\n--${sinir}--`;
+    const url = mevcut? `https://www.googleapis.com/upload/drive/v3/files/${mevcut.id}?uploadType=multipart` : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+    await driveIstek(url,{method:mevcut?'PATCH':'POST', headers:{'Content-Type':'multipart/related; boundary='+sinir}, body:govde});
+    veri.sonYedek=Date.now(); yerelYaz(); durumYaz('kaydedildi');
+    if(elle) bildir('☁️ Drive\'a kaydedildi');
+  }catch(e){
+    durumYaz(e.message==='oturum'?'oturum':'hata');
+    if(elle && e.message!=='oturum') bildir('Kaydedilemedi: '+e.message);
+  }
+  finally{ yedekleniyor=false; if(tekrarGerek){ tekrarGerek=false; driveYedekle(false); } }
+}
+let yedekZamanlayici=null;
+function otomatikYedekPlanla(){
+  durumYaz('bekliyor');
+  clearTimeout(yedekZamanlayici);
+  yedekZamanlayici=setTimeout(()=>driveYedekle(false),2000);
+}
+// Google oturumu 1 saatte biter. Kullanıcı bir butona dokunduğunda sessizce yenilenir.
+function oturumuTazele(){
+  if(tokenGecerli()) return;
+  tokenAl().then(()=>driveYedekle(false)).catch(()=>{});
+}
+async function driveGeriYukle(){
+  try{
+    if(!tokenGecerli()) await tokenAl();
+    const o=await driveOku(); if(!o) return bildir('Drive\'da kayıt bulunamadı');
+    if(!confirm('Drive\'daki '+o.kisiler.length+' kişilik kayıt yüklensin mi?')) return;
+    yedekUygula(o); yerelYaz(); bildir('Drive\'dan yüklendi ✅'); sayfa('bugun');
+  }catch(e){ bildir('Yüklenemedi: '+e.message); }
+}
+function cikisYap(){
+  const kaydedilmemis = (veri.guncelleme||0) > (veri.sonYedek||0);
+  if(!confirm((kaydedilmemis?'⚠️ Son değişiklikler henüz Drive\'a kaydedilmedi!\n\n':'')+'Çıkış yapılsın mı? Bu telefondaki kopya silinir, verilerin Drive\'da kalır.')) return;
+  if(token && window.google) google.accounts.oauth2.revoke(token,()=>{});
+  token=null; localStorage.removeItem(ANAHTAR); location.reload();
+}
+// Durum: başlıkta küçük bir yazı
+let sonDurum='kaydedildi';
+function durumYaz(d){
+  sonDurum=d;
+  const metin={kaydedildi:'☁️ Drive\'a kaydedildi', kaydediliyor:'⏳ Kaydediliyor...', bekliyor:'⏳ Kaydediliyor...',
+    oturum:'⚠️ Oturum süresi doldu, kaydetmek için dokun', hata:'⚠️ Kaydedilemedi, tekrar denemek için dokun'}[d];
+  const el=document.getElementById('ustBilgi');
+  el.textContent = veri.kisiler.length+' kişi • '+metin;
+  el.onclick = (d==='oturum'||d==='hata') ? ()=>tokenAl().then(()=>driveYedekle(true)).catch(e=>bildir(e.message)) : null;
+  el.style.textDecoration = el.onclick ? 'underline' : 'none';
+  const dd=document.getElementById('driveDurum');
+  if(dd) dd.textContent = 'Son kayıt: '+(veri.sonYedek? new Date(veri.sonYedek).toLocaleString('tr-TR') : 'henüz yok');
+}
+function yedekUyarisi(){ document.getElementById('yedekUyari').innerHTML=''; }
+function driveDurumYaz(){ durumYaz(tokenGecerli()?'kaydedildi':'oturum'); }
+function yerelYaz(){ localStorage.setItem(ANAHTAR,JSON.stringify(veri)); }
+
+/* ================== DİĞER ================== */
+function bildir(m){ const b=document.getElementById('bildirim'); b.textContent=m; b.style.display='block'; clearTimeout(b._t); b._t=setTimeout(()=>b.style.display='none',2500); }
+document.getElementById('ara').addEventListener('input',cizKisiler);
+// Gün değişince "bugün arananlar" bayrağını temizle
+veri.kisiler.forEach(k=>{ if(k.arandiMi && k.sonArama!==bugunStr()) { k.arandiMi=false; delete k.oncekiSon; } });
+localStorage.setItem(ANAHTAR,JSON.stringify(veri));
+if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); // tarayıcıdan veriyi silmemesini iste
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) cizBugun(); });
+cizBugun();
+</script>
+</body>
+</html>
