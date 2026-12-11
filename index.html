@@ -169,8 +169,9 @@
     <label>Telefon</label><input id="fTel" type="tel">
     <label>Önem (yıldız)</label><div class="yildiz-sec" id="fYildiz"></div>
     <div class="alt" id="fSiklik"></div>
-    <label>Son aradığım tarih (bilmiyorsan boş bırak)</label><input id="fSon" type="date">
-    <label>Sonraki arama tarihi (söz verdiysen; boşsa yıldıza göre)</label><input id="fPlan" type="date">
+    <label>Son aradığım tarih (bilmiyorsan boş bırak)</label><input id="fSon" type="date" onchange="yildizCiz()">
+    <label>Sonraki arama tarihi (isteğe bağlı)</label><input id="fPlan" type="date">
+    <div class="alt" id="fPlanBilgi"></div>
     <label>Not</label><textarea id="fNot" rows="2"></textarea>
     <div class="butonlar">
       <button class="b-ana" onclick="kisiKaydet()">Kaydet</button>
@@ -311,7 +312,7 @@ function bul(id){ return veri.kisiler.find(k=>k.id===id); }
 function aradim(id){
   const k=bul(id); k.oncekiSon={sonArama:k.sonArama, ilkTahmin:k.ilkTahmin, erteleme:k.erteleme, planli:k.planli||null};
   k.sonArama=bugunStr(); k.arandiMi=true; k.ilkTahmin=false; k.erteleme=null; k.planli=null;
-  kaydet(); cizBugun(); planAc(k);
+  kaydet(); cizBugun(); bildir('👍 '+k.ad+' → sonraki arama: '+tarihYaz(siradaki(k)));
 }
 function geriAl(id){
   const k=bul(id); if(k.oncekiSon){ Object.assign(k,k.oncekiSon); } k.arandiMi=false; delete k.oncekiSon;
@@ -339,6 +340,8 @@ function yildizCiz(){
   document.getElementById('fYildiz').innerHTML=[1,2,3,4,5,6].map(i=>`<button class="${i<=secYildiz?'on':''}" onclick="secYildiz=${i};yildizCiz()">★</button>`).join('');
   const g=veri.ayar.siklik[secYildiz];
   document.getElementById('fSiklik').textContent='→ '+(g%365===0?(g/365)+' yılda':g%30===0?(g/30)+' ayda':g+' günde')+' bir aranacak';
+  const son=document.getElementById('fSon').value || (duzenlenen && !duzenlenen.ilkTahmin ? duzenlenen.sonArama : '');
+  document.getElementById('fPlanBilgi').textContent = son ? 'Boş bırakırsan yıldıza göre otomatik: '+tarihYaz(gunEkle(son,g)) : 'Boş bırakırsan yıldıza göre otomatik planlanır';
 }
 function modalKapat(){ document.getElementById('modal').classList.remove('acik'); }
 // Son arama tarihi bilinmeyenleri süreye yayıyoruz ki hepsi aynı gün düşmesin
