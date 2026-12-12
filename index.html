@@ -160,7 +160,8 @@
       <b>📥 Rehberden içe aktar</b>
       <p class="alt">Telefon rehberinden dışa aktardığın .vcf (vCard) ya da .csv dosyasını seç. Fotoğraflı büyük rehberler de olur (1000+ kişi). Numarası olmayanlar ve zaten kayıtlı olanlar atlanır.</p>
       <label>İçe aktarılanlar ne sıklıkla aransın?</label><select id="iceSeviye"></select>
-      <label>Dosya seç</label><input type="file" id="iceAktarDosya" onchange="iceAktar(this)">
+      <div class="butonlar gizli" id="rehberSecKutu"><button class="b-ana tam" onclick="rehberdenSec()">📱 Telefon rehberinden seç</button></div>
+      <label>ya da rehber dosyası (.vcf / .csv) seç</label><input type="file" id="iceAktarDosya" accept=".vcf,.vcard,.csv,text/vcard,text/x-vcard,text/directory,text/csv,text/comma-separated-values,text/plain,application/octet-stream" onchange="iceAktar(this)">
     </div>
 
     <div class="kart">
@@ -457,6 +458,7 @@ function plandanCikar(id){
   const k=bul(id); k.planli=null; kaydet(); cizTakvim(); bildir(k.ad+' plandan çıkarıldı, normal sırasına döndü');
 }
 function cizAyarlar(){
+  document.getElementById('rehberSecKutu').classList.toggle('gizli', !('contacts' in navigator && 'select' in (navigator.contacts||{})));
   const sv=document.getElementById('iceSeviye'); if(!sv.options.length){ sv.innerHTML=SEVIYELER.map(i=>`<option value="${i}" ${i===2?'selected':''}>${yildizYaz(i)}</option>`).join(''); }
   cizEtiketAyar(); cizSablonAyar();
   const s = veri.ayar.siklik;
@@ -555,6 +557,10 @@ async function iceAktar(input){
     if(/BEGIN:VCARD/i.test(bas) || adKucuk.endsWith('.vcf') || adKucuk.endsWith('.vcard')) yeni=await vcfParcaliOku(f);
     else yeni=csvOku(await metinOku(f));
     if(!yeni.length){ bildir('',1); alert('Dosyada kişi bulunamadı.\n\nDosya .vcf (vCard) ya da .csv olmalı. Rehberini "Kişileri dışa aktar" ile kaydettiğinden emin ol.'); return; }
+    kisileriEkle(yeni,seviye);
+  }catch(e){ bildir('',1); alert('Dosya okunamadı: '+e.message); }
+}
+function kisileriEkle(yeni,seviye){
     const mevcutTel=new Set(veri.kisiler.map(k=>(k.tel||'').replace(/\D/g,'').slice(-10)).filter(Boolean));
     let eklenen=0, tekrar=0, numarasiz=0;
     yeni.forEach(y=>{
@@ -570,7 +576,18 @@ async function iceAktar(input){
       +(tekrar?'\n• '+tekrar+' kişi zaten kayıtlıydı (atlandı)':'')
       +(numarasiz?'\n• '+numarasiz+' kişinin telefon numarası yoktu (atlandı)':'')
       +'\n\nGünlük arama sayısı: yaklaşık '+gunlukKota()+' kişi.\nÖnemli kişilerin sıklığını Kişiler sekmesinden değiştirebilirsin.');
-  }catch(e){ bildir('',1); alert('Dosya okunamadı: '+e.message); }
+}
+// Android Chrome: dosya olmadan doğrudan telefon rehberinden kişi seçme
+async function rehberdenSec(){
+  try{
+    const secilen=await navigator.contacts.select(['name','tel'],{multiple:true});
+    if(!secilen||!secilen.length) return;
+    const yeni=secilen.map(c=>{
+      const tel=(c.tel||[]).find(t=>t&&t.replace(/\D/g,'').length>=10)||(c.tel||[])[0]||'';
+      return {ad:((c.name||[])[0]||tel||'').trim(), tel};
+    }).filter(y=>y.ad);
+    kisileriEkle(yeni, parseInt(document.getElementById('iceSeviye').value)||2);
+  }catch(e){ alert('Rehber açılamadı: '+e.message+'\n\nDosya ile yüklemeyi dene.'); }
 }
 async function vcfParcaliOku(f){
   const dec=new TextDecoder('utf-8'), PARCA=1024*1024, sonuc=[];
