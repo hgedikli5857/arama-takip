@@ -158,8 +158,9 @@
 
     <div class="kart">
       <b>📥 Rehberden içe aktar</b>
-      <p class="alt">Telefon rehberinden dışa aktardığın .vcf (vCard) ya da .csv dosyasını seç. Herkes başta "6 ayda bir" sıklığıyla eklenir, sonra değiştirebilirsin.</p>
-      <input type="file" id="iceAktarDosya" accept=".vcf,.csv,text/vcard,text/csv" onchange="iceAktar(this)">
+      <p class="alt">Telefon rehberinden dışa aktardığın .vcf (vCard) ya da .csv dosyasını seç. Fotoğraflı büyük rehberler de olur (1000+ kişi). Numarası olmayanlar ve zaten kayıtlı olanlar atlanır.</p>
+      <label>İçe aktarılanlar ne sıklıkla aransın?</label><select id="iceSeviye"></select>
+      <label>Dosya seç</label><input type="file" id="iceAktarDosya" onchange="iceAktar(this)">
     </div>
 
     <div class="kart">
@@ -369,12 +370,15 @@ function cizKisiler(){
   cizEtiketFiltre();
   const l = veri.kisiler.filter(k=>(k.ad.toLocaleLowerCase('tr').includes(q) || (k.tel||'').includes(q)) && (!filtreEtiket || (k.etiketler||[]).includes(filtreEtiket)))
     .sort((a,b)=>b.yildiz-a.yildiz || a.ad.localeCompare(b.ad,'tr'));
-  document.getElementById('kisiListe').innerHTML = l.length ? l.map(k=>`
+  const gosterilen=l.slice(0,kisiLimit);
+  document.getElementById('kisiListe').innerHTML = (l.length ? gosterilen.map(k=>`
     <div class="kart" onclick="kisiFormu('${k.id}')"><div class="kisi"><div><b>${guvenli(k.ad)}</b>
     <div class="alt">${guvenli(k.tel||'')} • sıradaki: ${tarihYaz(siradaki(k))}${k.planli?' 📅':''}</div>${etiketChip(k)}</div>
     <span class="yildiz">${yildizYaz(k.yildiz)}</span></div></div>`).join('')
-    : '<div class="kart bos">Kişi bulunamadı</div>';
+    : '<div class="kart bos">Kişi bulunamadı</div>')
+    + (l.length>kisiLimit ? `<button class="b-acik tam" onclick="kisiLimit+=100;cizKisiler()">Daha fazla göster (${l.length-kisiLimit} kişi daha)</button>` : '');
 }
+let kisiLimit=100;
 
 // Uygulama içi takvim: aylık görünüm + seçili günün listesi
 let takvimAy=null, seciliGun=null;
@@ -453,6 +457,7 @@ function plandanCikar(id){
   const k=bul(id); k.planli=null; kaydet(); cizTakvim(); bildir(k.ad+' plandan çıkarıldı, normal sırasına döndü');
 }
 function cizAyarlar(){
+  const sv=document.getElementById('iceSeviye'); if(!sv.options.length){ sv.innerHTML=SEVIYELER.map(i=>`<option value="${i}" ${i===2?'selected':''}>${yildizYaz(i)}</option>`).join(''); }
   cizEtiketAyar(); cizSablonAyar();
   const s = veri.ayar.siklik;
   document.getElementById('sikliklar').innerHTML = SEVIYELER.map(y=>
@@ -537,36 +542,75 @@ function kisiSil(){
 }
 
 /* ================== REHBERDEN İÇE AKTARMA ================== */
-function iceAktar(input){
+// Rehber içe aktarma: büyük dosyalar (1000+ kişi, fotoğraflı iPhone rehberi) parça parça okunur
+async function iceAktar(input){
   const f=input.files[0]; if(!f) return;
-  const r=new FileReader();
-  r.onload=()=>{
-    const metin=r.result; let yeni=[];
-    if(/BEGIN:VCARD/i.test(metin)) yeni=vcfOku(metin); else yeni=csvOku(metin);
+  input.value='';
+  const seviye=parseInt(document.getElementById('iceSeviye').value)||3;
+  bildir('⏳ Dosya okunuyor...',600000);
+  try{
+    const adKucuk=(f.name||'').toLowerCase();
+    const bas=await f.slice(0,8192).text();
+    let yeni;
+    if(/BEGIN:VCARD/i.test(bas) || adKucuk.endsWith('.vcf') || adKucuk.endsWith('.vcard')) yeni=await vcfParcaliOku(f);
+    else yeni=csvOku(await metinOku(f));
+    if(!yeni.length){ bildir('',1); alert('Dosyada kişi bulunamadı.\n\nDosya .vcf (vCard) ya da .csv olmalı. Rehberini "Kişileri dışa aktar" ile kaydettiğinden emin ol.'); return; }
     const mevcutTel=new Set(veri.kisiler.map(k=>(k.tel||'').replace(/\D/g,'').slice(-10)).filter(Boolean));
-    let eklenen=0;
+    let eklenen=0, tekrar=0, numarasiz=0;
     yeni.forEach(y=>{
       const t=(y.tel||'').replace(/\D/g,'').slice(-10);
-      if(!y.ad || (t && mevcutTel.has(t))) return;
+      if(!t){ numarasiz++; return; }
+      if(mevcutTel.has(t)){ tekrar++; return; }
       mevcutTel.add(t);
-      veri.kisiler.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), ad:y.ad, tel:y.tel||'', not:'', yildiz:3, sonArama:yayilmisTarih(3), ilkTahmin:true});
+      veri.kisiler.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), ad:y.ad, tel:y.tel, not:'', yildiz:seviye, sonArama:yayilmisTarih(seviye), ilkTahmin:true});
       eklenen++;
     });
-    kaydet(); input.value=''; bildir(eklenen+' kişi eklendi. Kişiler sekmesinden yıldızlarını ayarla.');
-  };
-  r.readAsText(f,'UTF-8');
+    kaydet(); cizBugun(); bildir('',1);
+    alert('✅ '+eklenen+' kişi eklendi.'
+      +(tekrar?'\n• '+tekrar+' kişi zaten kayıtlıydı (atlandı)':'')
+      +(numarasiz?'\n• '+numarasiz+' kişinin telefon numarası yoktu (atlandı)':'')
+      +'\n\nGünlük arama sayısı: yaklaşık '+gunlukKota()+' kişi.\nÖnemli kişilerin sıklığını Kişiler sekmesinden değiştirebilirsin.');
+  }catch(e){ bildir('',1); alert('Dosya okunamadı: '+e.message); }
+}
+async function vcfParcaliOku(f){
+  const dec=new TextDecoder('utf-8'), PARCA=1024*1024, sonuc=[];
+  let kalan='';
+  for(let i=0;i<f.size;i+=PARCA){
+    kalan+=dec.decode(await f.slice(i,i+PARCA).arrayBuffer(),{stream:true});
+    const son=kalan.toUpperCase().lastIndexOf('END:VCARD');
+    if(son>=0){ const kes=son+9; vcfOku(kalan.slice(0,kes)).forEach(x=>sonuc.push(x)); kalan=kalan.slice(kes); }
+    bildir('⏳ Okunuyor… %'+Math.min(100,Math.round((i+PARCA)/f.size*100))+' • '+sonuc.length+' kişi',600000);
+    await new Promise(r=>setTimeout(r,0)); // ekran donmasın
+  }
+  kalan+=dec.decode(); vcfOku(kalan).forEach(x=>sonuc.push(x));
+  return sonuc;
+}
+// CSV: önce UTF-8, Türkçe karakterler bozuksa Windows-1254 (Excel) olarak oku
+async function metinOku(f){
+  const buf=await f.arrayBuffer();
+  let t=new TextDecoder('utf-8').decode(buf);
+  if(t.includes('�')){ try{ t=new TextDecoder('windows-1254').decode(buf); }catch(e){} }
+  return t.replace(/^﻿/,'');
 }
 function vcfOku(metin){
   const sonuc=[];
-  metin.replace(/\r\n[ \t]/g,'').split(/BEGIN:VCARD/i).slice(1).forEach(kart=>{
-    let ad='',tel='';
-    kart.split(/\r?\n/).forEach(s=>{
-      const [anahtar,...deg]=s.split(':'); const d=deg.join(':').trim(); const a=anahtar.toUpperCase();
-      if(a.startsWith('FN')&&!ad) ad=qpCoz(d,a);
-      if(a.startsWith('N')&&!a.startsWith('NOTE')&&!a.startsWith('NICK')&&!ad){ const p=qpCoz(d,a).split(';'); ad=[p[1],p[0]].filter(Boolean).join(' '); }
-      if(a.startsWith('TEL')&&!tel) tel=d;
-    });
-    if(ad) sonuc.push({ad,tel});
+  metin=metin.replace(/^﻿/,'').replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,''); // katlanmış satırları birleştir
+  metin.split(/BEGIN:VCARD/i).slice(1).forEach(kart=>{
+    const satirlar=kart.split('\n'); let fn='',n='',org='',tel='',cep='';
+    for(let i=0;i<satirlar.length;i++){
+      let s=satirlar[i]; const ik=s.indexOf(':'); if(ik<0) continue;
+      const anahtar=s.slice(0,ik).toUpperCase();
+      const ozellik=anahtar.replace(/^ITEM\d+\./,'').split(';')[0]; // iPhone: item1.TEL
+      if(ozellik==='PHOTO') continue;
+      if(/QUOTED-PRINTABLE/.test(anahtar)) while(s.endsWith('=') && i+1<satirlar.length) s=s.slice(0,-1)+satirlar[++i]; // Android: bölünmüş satırlar
+      const d=s.slice(ik+1).trim();
+      if(ozellik==='FN' && !fn) fn=qpCoz(d,anahtar);
+      else if(ozellik==='N' && !n){ const p=qpCoz(d,anahtar).split(';'); n=[p[1],p[2],p[0]].filter(x=>x&&x.trim()).join(' '); }
+      else if(ozellik==='ORG' && !org) org=qpCoz(d,anahtar).split(';')[0];
+      else if(ozellik==='TEL'){ const t=d.replace(/^tel:/i,''); if(!tel) tel=t; if(!cep && /CELL|MOBILE|IPHONE/.test(anahtar)) cep=t; }
+    }
+    const ad=(fn||n||org).replace(/\\,/g,',').replace(/\\;/g,';').trim() || cep || tel;
+    if(ad) sonuc.push({ad, tel:cep||tel});
   });
   return sonuc;
 }
@@ -878,7 +922,7 @@ function cizEtiketFiltre(){
     return `<span class="etiket secim" onclick="filtreSec('${e.id}')" style="${on?`background:${e.renk};color:#fff;border-color:${e.renk}`:`color:${e.renk};border-color:${e.renk}88`}">${guvenli(e.ad)} (${say(e.id)})</span>`;
   }).join('');
 }
-function filtreSec(id){ filtreEtiket=id; cizKisiler(); }
+function filtreSec(id){ filtreEtiket=id; kisiLimit=100; cizKisiler(); }
 // Ayarlar: etiket yönetimi
 function cizEtiketAyar(){
   document.getElementById('etiketAyar').innerHTML = etiketler().map(e=>`
@@ -977,8 +1021,8 @@ function sablonSil(i){ if(!confirm('Bu şablon silinsin mi?')) return; veri.ayar
 /* ================== DOĞUM GÜNÜ ================== */
 function dogumMu(k,tarih){ return !!(k.dogum && k.dogum.slice(5)===tarih.slice(5)); }
 /* ================== DİĞER ================== */
-function bildir(m){ const b=document.getElementById('bildirim'); b.textContent=m; b.style.display='block'; clearTimeout(b._t); b._t=setTimeout(()=>b.style.display='none',2500); }
-document.getElementById('ara').addEventListener('input',cizKisiler);
+function bildir(m,sure){ const b=document.getElementById('bildirim'); b.textContent=m; b.style.display=m?'block':'none'; clearTimeout(b._t); b._t=setTimeout(()=>b.style.display='none',sure||2500); }
+document.getElementById('ara').addEventListener('input',()=>{ kisiLimit=100; cizKisiler(); });
 // Gün değişince "bugün arananlar" bayrağını temizle
 veri.kisiler.forEach(k=>{ if(k.arandiMi && k.sonArama!==bugunStr()) { k.arandiMi=false; delete k.oncekiSon; } });
 localStorage.setItem(ANAHTAR,JSON.stringify(veri));
