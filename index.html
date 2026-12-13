@@ -458,7 +458,8 @@ function plandanCikar(id){
   const k=bul(id); k.planli=null; kaydet(); cizTakvim(); bildir(k.ad+' plandan çıkarıldı, normal sırasına döndü');
 }
 function cizAyarlar(){
-  document.getElementById('rehberSecKutu').classList.toggle('gizli', !('contacts' in navigator && 'select' in (navigator.contacts||{})));
+  let rehberYok=false; try{ rehberYok=localStorage.getItem('aramaTakip_rehberYok')==='1'; }catch(_){}
+  document.getElementById('rehberSecKutu').classList.toggle('gizli', rehberYok || !('contacts' in navigator && 'select' in (navigator.contacts||{})));
   const sv=document.getElementById('iceSeviye'); if(!sv.options.length){ sv.innerHTML=SEVIYELER.map(i=>`<option value="${i}" ${i===2?'selected':''}>${yildizYaz(i)}</option>`).join(''); }
   cizEtiketAyar(); cizSablonAyar();
   const s = veri.ayar.siklik;
@@ -549,16 +550,36 @@ async function iceAktar(input){
   const f=input.files[0]; if(!f) return;
   input.value='';
   const seviye=parseInt(document.getElementById('iceSeviye').value)||3;
+  if(!f.size){ alert('Seçilen dosya boş (0 KB).\n\nRehberi yeniden dışa aktarıp tekrar dene.'); return; }
   bildir('⏳ Dosya okunuyor...',600000);
   try{
     const adKucuk=(f.name||'').toLowerCase();
-    const bas=await f.slice(0,8192).text();
+    const basBayt=new Uint8Array(await f.slice(0,8192).arrayBuffer());
+    const kod=kodlamaBul(basBayt);                       // Xiaomi vb. bazen UTF-16 kaydeder
+    const bas=new TextDecoder(kod).decode(basBayt);
     let yeni;
-    if(/BEGIN:VCARD/i.test(bas) || adKucuk.endsWith('.vcf') || adKucuk.endsWith('.vcard')) yeni=await vcfParcaliOku(f);
-    else yeni=csvOku(await metinOku(f));
-    if(!yeni.length){ bildir('',1); alert('Dosyada kişi bulunamadı.\n\nDosya .vcf (vCard) ya da .csv olmalı. Rehberini "Kişileri dışa aktar" ile kaydettiğinden emin ol.'); return; }
+    const ikili=(bas.match(/[\x00-\x08\x0E-\x1F\uFFFD]/g)||[]).length > bas.length*0.1; // resim, zip gibi metin olmayan dosya
+    if(ikili) yeni=[];
+    else if(/BEGIN:VCARD/i.test(bas) || adKucuk.endsWith('.vcf') || adKucuk.endsWith('.vcard')) yeni=await vcfParcaliOku(f,kod);
+    else yeni=csvOku(await metinOku(f,kod));
+    if(!yeni.length){
+      bildir('',1);
+      const onizleme=bas.replace(/^\uFEFF/,'').slice(0,70).replace(/[\r\n\t]+/g,' ').replace(/[^\x20-\x7EğüşıöçĞÜŞİÖÇ]/g,'·');
+      alert('Dosyada kişi bulunamadı.\n\nDosya: '+(f.name||'adsız')+' ('+Math.max(1,Math.round(f.size/1024))+' KB)\nDosyanın başı: "'+onizleme+'"\n\nDoğru dosya bir .vcf (vCard) dosyasıdır ve "BEGIN:VCARD" ile başlar. Bu ekranın görüntüsünü gönderirsen sorunu bulabiliriz.');
+      return;
+    }
     kisileriEkle(yeni,seviye);
   }catch(e){ bildir('',1); alert('Dosya okunamadı: '+e.message); }
+}
+// Dosyanın karakter kodlamasını ilk baytlardan tahmin et
+function kodlamaBul(b){
+  if(b[0]===0xFF && b[1]===0xFE) return 'utf-16le';
+  if(b[0]===0xFE && b[1]===0xFF) return 'utf-16be';
+  let tek=0, cift=0;
+  for(let i=0;i<Math.min(b.length,400);i++) if(b[i]===0){ if(i%2) tek++; else cift++; }
+  if(tek>20 && tek>cift*3) return 'utf-16le';
+  if(cift>20 && cift>tek*3) return 'utf-16be';
+  return 'utf-8';
 }
 function kisileriEkle(yeni,seviye){
     const mevcutTel=new Set(veri.kisiler.map(k=>(k.tel||'').replace(/\D/g,'').slice(-10)).filter(Boolean));
@@ -587,10 +608,14 @@ async function rehberdenSec(){
       return {ad:((c.name||[])[0]||tel||'').trim(), tel};
     }).filter(y=>y.ad);
     kisileriEkle(yeni, parseInt(document.getElementById('iceSeviye').value)||2);
-  }catch(e){ alert('Rehber açılamadı: '+e.message+'\n\nDosya ile yüklemeyi dene.'); }
+  }catch(e){
+    try{ localStorage.setItem('aramaTakip_rehberYok','1'); }catch(_){}
+    document.getElementById('rehberSecKutu').classList.add('gizli');
+    alert('Bu tarayıcı telefon rehberini açamıyor.\n\nGoogle Chrome ile açarsan bu buton çalışır. Ya da aşağıdaki "Dosya Seç" ile rehber dosyasını (.vcf) yükleyebilirsin.');
+  }
 }
-async function vcfParcaliOku(f){
-  const dec=new TextDecoder('utf-8'), PARCA=1024*1024, sonuc=[];
+async function vcfParcaliOku(f,kod){
+  const dec=new TextDecoder(kod||'utf-8'), PARCA=1024*1024, sonuc=[];
   let kalan='';
   for(let i=0;i<f.size;i+=PARCA){
     kalan+=dec.decode(await f.slice(i,i+PARCA).arrayBuffer(),{stream:true});
@@ -602,12 +627,12 @@ async function vcfParcaliOku(f){
   kalan+=dec.decode(); vcfOku(kalan).forEach(x=>sonuc.push(x));
   return sonuc;
 }
-// CSV: önce UTF-8, Türkçe karakterler bozuksa Windows-1254 (Excel) olarak oku
-async function metinOku(f){
+// CSV: UTF-8 (ya da tespit edilen kodlama); Türkçe karakterler bozuksa Windows-1254 (Excel) olarak oku
+async function metinOku(f,kod){
   const buf=await f.arrayBuffer();
-  let t=new TextDecoder('utf-8').decode(buf);
-  if(t.includes('�')){ try{ t=new TextDecoder('windows-1254').decode(buf); }catch(e){} }
-  return t.replace(/^﻿/,'');
+  let t=new TextDecoder(kod||'utf-8').decode(buf);
+  if((!kod||kod==='utf-8') && t.includes('\uFFFD')){ try{ t=new TextDecoder('windows-1254').decode(buf); }catch(e){} }
+  return t.replace(/^\uFEFF/,'');
 }
 function vcfOku(metin){
   const sonuc=[];
@@ -637,17 +662,24 @@ function qpCoz(d,a){ // Android eski rehberlerinde Türkçe karakterler "quoted-
 }
 function csvOku(metin){
   const satirlar=metin.split(/\r?\n/).filter(s=>s.trim()); if(!satirlar.length) return [];
-  const ayr=satirlar[0].includes(';')?';':',';
-  const bas=satirlar[0].split(ayr).map(s=>s.replace(/"/g,'').toLowerCase());
-  let iAd=bas.findIndex(h=>/^(name|ad|isim|ad soyad|first name|given name)/.test(h));
-  let iSoy=bas.findIndex(h=>/^(last name|family name|soyad)/.test(h));
-  let iTel=bas.findIndex(h=>/(phone|tel)/.test(h));
+  const ayr=satirlar[0].split(';').length>satirlar[0].split(',').length?';':',';
+  const bol=s=>{ const c=[]; let cur='', q=false; for(const ch of s){ if(ch==='"') q=!q; else if(ch===ayr && !q){ c.push(cur); cur=''; } else cur+=ch; } c.push(cur); return c.map(x=>x.trim()); };
+  const bas=bol(satirlar[0]).map(s=>s.toLowerCase());
+  let iAd=bas.findIndex(h=>/^(name|ad|isim|ad soyad|adı|first name|given name)$/.test(h));
+  if(iAd<0) iAd=bas.findIndex(h=>/^(name|ad|isim|first name|given name)/.test(h));
+  let iSoy=bas.findIndex(h=>/^(last name|family name|soyad|soyadı)/.test(h));
+  // Google Kişiler CSV: "Phone 1 - Value" sütununu tercih et
+  let iTel=bas.findIndex(h=>/(phone|telefon).*(value|değer)/.test(h));
+  if(iTel<0) iTel=bas.findIndex(h=>/(mobile|cep|gsm)/.test(h));
+  if(iTel<0) iTel=bas.findIndex(h=>/(phone|tel)/.test(h));
   const basliksiz = iAd<0 && iTel<0;
   if(basliksiz){ iAd=0; iTel=1; }
   return satirlar.slice(basliksiz?0:1).map(s=>{
-    const c=s.split(ayr).map(x=>x.replace(/^"|"$/g,'').trim());
-    return {ad:[c[iAd],iSoy>=0?c[iSoy]:''].filter(Boolean).join(' '), tel:c[iTel]||''};
-  });
+    const c=bol(s);
+    const tel=(c[iTel]||'').split(':::')[0].trim(); // Google birden çok numarayı ::: ile ayırır
+    const ad=[c[iAd],iSoy>=0?c[iSoy]:''].filter(Boolean).join(' ').trim() || tel;
+    return {ad, tel};
+  }).filter(y=>y.ad);
 }
 
 /* ================== DOSYA YEDEĞİ ================== */
