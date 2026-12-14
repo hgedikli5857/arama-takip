@@ -730,6 +730,14 @@ const DRIVE_KAPSAM='https://www.googleapis.com/auth/drive.appdata';
 const DRIVE_DOSYA='arama-takip-yedek.json';
 const TOKEN_ANAHTAR='aramaTakip_oturum';
 let token=null, tokenBitis=0, tokenKapsam='', tokenIsteniyor=false;
+const EPOSTA_ANAHTAR='aramaTakip_eposta';
+function kayitliEposta(){ try{ return localStorage.getItem(EPOSTA_ANAHTAR)||''; }catch(e){ return ''; } }
+// Hangi Google hesabıyla girildiğini hatırla: yenilemede hesap seçme ekranı çıkmasın
+async function epostaKaydet(){
+  if(kayitliEposta() || !tokenGecerli()) return;
+  try{ const r=await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',{headers:{Authorization:'Bearer '+token}});
+    if(r.ok){ const j=await r.json(); const e=j.user&&j.user.emailAddress; if(e) localStorage.setItem(EPOSTA_ANAHTAR,e); } }catch(e){}
+}
 try{ const t=JSON.parse(localStorage.getItem(TOKEN_ANAHTAR)); if(t && t.tokenBitis>Date.now()){ token=t.token; tokenBitis=t.tokenBitis; tokenKapsam=t.tokenKapsam||''; } }catch(e){}
 
 function tokenGecerli(){ return token && Date.now() < tokenBitis-60000; }
@@ -739,14 +747,14 @@ function tokenAl(){
     if(!(window.google && google.accounts && google.accounts.oauth2)) return red(new Error('Google yüklenemedi, internetini kontrol et'));
     if(tokenUygun()) return coz(token);
     const istemci = google.accounts.oauth2.initTokenClient({
-      client_id: CLIENT_ID, scope: DRIVE_KAPSAM + (veri.ayar.takvim ? ' '+TAKVIM_KAPSAM : ''), include_granted_scopes: true,
+      client_id: CLIENT_ID, scope: DRIVE_KAPSAM + (veri.ayar.takvim ? ' '+TAKVIM_KAPSAM : ''), include_granted_scopes: true, login_hint: kayitliEposta()||undefined,
       callback: (c)=>{ tokenIsteniyor=false; if(c.error) return red(new Error(c.error)); if(veri.ayar.takvim && !(c.scope||'').includes('calendar.app.created')) return red(new Error('Takvim izni verilmedi'));
-      token=c.access_token; tokenBitis=Date.now()+c.expires_in*1000; tokenKapsam=c.scope||''; try{localStorage.setItem(TOKEN_ANAHTAR,JSON.stringify({token,tokenBitis,tokenKapsam}))}catch(e){} coz(token); },
+      token=c.access_token; tokenBitis=Date.now()+c.expires_in*1000; tokenKapsam=c.scope||''; try{localStorage.setItem(TOKEN_ANAHTAR,JSON.stringify({token,tokenBitis,tokenKapsam}))}catch(e){} coz(token); epostaKaydet(); },
       error_callback: (e)=>{ tokenIsteniyor=false; red(new Error(e.type==='popup_closed'?'Giriş penceresi kapatıldı':(e.type||'giriş iptal'))); }
     });
     tokenIsteniyor=true;
     // Daha önce izin verildiyse pencere hızlıca açılıp kapanır
-    istemci.requestAccessToken({prompt: veri.driveBagli ? '' : 'consent'});
+    istemci.requestAccessToken(veri.driveBagli ? {prompt:'', login_hint: kayitliEposta()||undefined} : {prompt:'consent'});
   });
 }
 async function driveIstek(url, secenek={}){
@@ -816,7 +824,7 @@ function otomatikYedekPlanla(){
 // Google oturumu 1 saatte biter. Kullanıcı bir butona dokunduğunda sessizce yenilenir.
 function oturumuTazele(){
   if(tokenUygun() || tokenIsteniyor || !veri.driveBagli) return;
-  tokenAl().then(()=>driveYedekle(false)).catch(()=>{});
+  tokenAl().then(()=>senkronize()).then(()=>{ acikSayfayiYenile(); if(veri.ayar.takvim && veri.ayar.takvimSon!==bugunStr()) takvimSenkron(false); }).catch(()=>{});
 }
 async function driveGeriYukle(){
   try{
@@ -830,14 +838,14 @@ function cikisYap(){
   const kaydedilmemis = (veri.guncelleme||0) > (veri.sonYedek||0);
   if(!confirm((kaydedilmemis?'⚠️ Son değişiklikler henüz Drive\'a kaydedilmedi!\n\n':'')+'Çıkış yapılsın mı? Bu telefondaki kopya silinir, verilerin Drive\'da kalır.')) return;
   if(token && window.google) google.accounts.oauth2.revoke(token,()=>{});
-  token=null; localStorage.removeItem(ANAHTAR); localStorage.removeItem(TOKEN_ANAHTAR); location.reload();
+  token=null; localStorage.removeItem(ANAHTAR); localStorage.removeItem(TOKEN_ANAHTAR); localStorage.removeItem(EPOSTA_ANAHTAR); location.reload();
 }
 // Durum: başlıkta küçük bir yazı
 let sonDurum='kaydedildi';
 function durumYaz(d){
   sonDurum=d;
   const metin={kaydedildi:'☁️ Drive\'a kaydedildi', kaydediliyor:'⏳ Kaydediliyor...', bekliyor:'⏳ Kaydediliyor...',
-    oturum:'⚠️ Oturum süresi doldu, kaydetmek için dokun', hata:'⚠️ Kaydedilemedi, tekrar denemek için dokun'}[d];
+    oturum:'☁️ Drive bağlantısı yenilenecek (dokun)', hata:'⚠️ Kaydedilemedi, tekrar denemek için dokun'}[d];
   const el=document.getElementById('ustBilgi');
   el.textContent = veri.kisiler.length+' kişi • '+metin;
   el.onclick = (d==='oturum'||d==='hata') ? ()=>tokenAl().then(()=>driveYedekle(true)).catch(e=>bildir(e.message)) : null;
@@ -1138,10 +1146,11 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) cizBugun
 if(veri.driveBagli){
   document.getElementById('giris').style.display='none';
   cizBugun();
-  if(tokenUygun()) senkronize().then(()=>{ cizBugun(); if(veri.ayar.takvim && veri.ayar.takvimSon!==bugunStr()) takvimSenkron(false); }).catch(()=>durumYaz('hata')); else durumYaz('oturum');
+  if(tokenUygun()) senkronize().then(()=>{ cizBugun(); epostaKaydet(); if(veri.ayar.takvim && veri.ayar.takvimSon!==bugunStr()) takvimSenkron(false); }).catch(()=>durumYaz('hata')); else durumYaz('oturum');
 } else cizBugun();
 // Oturum dolmuşsa ve kaydedilmemiş değişiklik varsa, kullanıcının dokunuşu sırasında oturumu yenile
-document.addEventListener('click',()=>{ if(veri.driveBagli && !tokenUygun() && ((veri.guncelleme||0)>(veri.sonYedek||0) || (veri.ayar.takvim && veri.ayar.takvimSon!==bugunStr()))) oturumuTazele(); });
+let ilkTazeleme=true;
+document.addEventListener('click',()=>{ if(veri.driveBagli && !tokenUygun() && (ilkTazeleme || (veri.guncelleme||0)>(veri.sonYedek||0) || (veri.ayar.takvim && veri.ayar.takvimSon!==bugunStr()))) { ilkTazeleme=false; oturumuTazele(); } });
 </script>
 </body>
 </html>
