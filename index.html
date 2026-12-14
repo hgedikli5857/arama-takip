@@ -227,6 +227,16 @@
   </div>
 </div>
 
+<!-- Hızlı etiket penceresi (Bugün ve Takvim'den) -->
+<div class="modal" id="etiketModal" onclick="if(event.target===this)hizliEtiketKapat()">
+  <div class="ic">
+    <b id="hizliEtiketBaslik">Etiketler</b>
+    <div class="alt" style="margin-top:4px">Dokun: ekle ya da kaldır. Hemen kaydedilir.</div>
+    <div id="hizliEtiket" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px"></div>
+    <div class="butonlar"><button class="b-ana tam" onclick="hizliEtiketKapat()">Tamam</button></div>
+  </div>
+</div>
+
 <!-- Kişi formu -->
 <div class="modal" id="modal" onclick="if(event.target===this)modalKapat()">
   <div class="ic">
@@ -357,7 +367,7 @@ function cizBugun(){
         <div class="butonlar">
           ${k.tel?`<a class="btn b-acik" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞 Ara</a>`:''}${waButon(k)}
           <button class="b-ana" onclick="aradim('${k.id}')">✅ Aradım</button>
-          <button class="b-gri" onclick="ulasamadim('${k.id}')">⏭ Ulaşamadım</button>
+          <button class="b-gri" onclick="ulasamadim('${k.id}')">⏭ Ulaşamadım</button>${etiketButon(k)}
         </div></div>`;
     }).join('');
   }
@@ -416,7 +426,7 @@ function cizTakvim(){
       <div onclick="kisiFormu('${k.id}')"><b style="font-size:15px">${guvenli(k.ad)}</b>${dogumMu(k,seciliGun)?' 🎂':''}${k.planli===seciliGun?' <span class="alt" style="color:var(--ana);font-weight:600">📅 planlı</span>':''}
       <div class="alt">${yildizYaz(k.yildiz)}${k.not?' • 📝 '+guvenli(k.not):''}</div>${etiketChip(k)}</div>
       <div style="display:flex;gap:6px">
-        ${k.tel?`<a class="btn b-acik" style="padding:6px 10px" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞</a>`:''}${waButon(k,true)}
+        ${k.tel?`<a class="btn b-acik" style="padding:6px 10px" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞</a>`:''}${waButon(k,true)}${etiketButon(k,true)}
         ${k.planli===seciliGun?`<button class="b-kirmizi" style="padding:6px 10px" onclick="plandanCikar('${k.id}')">✕</button>`:''}
       </div></div>`).join('');
   const bitti=seciliGun===bugun&&aranan.length?`<div class="alt" style="margin-top:6px">✅ Bugün aranan: ${aranan.map(k=>guvenli(k.ad)).join(', ')}</div>`:'';
@@ -1069,6 +1079,34 @@ function sablonSil(i){ if(!confirm('Bu şablon silinsin mi?')) return; veri.ayar
 
 /* ================== DOĞUM GÜNÜ ================== */
 function dogumMu(k,tarih){ return !!(k.dogum && k.dogum.slice(5)===tarih.slice(5)); }
+
+/* ================== HIZLI ETİKET (Bugün ve Takvim'den) ================== */
+let etiketKisi=null;
+function hizliEtiketAc(id){
+  etiketKisi=bul(id); if(!etiketKisi) return;
+  document.getElementById('hizliEtiketBaslik').textContent=etiketKisi.ad+' — etiketler';
+  cizHizliEtiket();
+  document.getElementById('etiketModal').classList.add('acik');
+}
+function cizHizliEtiket(){
+  const k=etiketKisi, secili=k.etiketler||[];
+  document.getElementById('hizliEtiket').innerHTML = etiketler().map(e=>{
+    const on=secili.includes(e.id);
+    return `<span class="etiket secim" onclick="hizliEtiketDegistir('${e.id}')" style="${on?`background:${e.renk};color:#fff;border-color:${e.renk}`:`color:${e.renk};border-color:${e.renk}88`}">${on?'✓ ':''}${guvenli(e.ad)}</span>`;
+  }).join('') || '<span class="alt">Henüz etiket yok. Ayarlar → Etiketler bölümünden ekleyebilirsin.</span>';
+}
+function hizliEtiketDegistir(eid){
+  const k=etiketKisi; if(!k) return;
+  const l=k.etiketler||[];
+  k.etiketler = l.includes(eid) ? l.filter(x=>x!==eid) : l.concat(eid);
+  kaydet(); cizHizliEtiket(); acikSayfayiYenile();
+}
+function hizliEtiketKapat(){ etiketKisi=null; document.getElementById('etiketModal').classList.remove('acik'); }
+function acikSayfayiYenile(){
+  const gor=id=>!document.getElementById(id).classList.contains('gizli');
+  if(gor('s-takvim')) cizTakvim(); else if(gor('s-kisiler')) cizKisiler(); else cizBugun();
+}
+function etiketButon(k,kucuk){ return `<button class="b-gri" style="${kucuk?'padding:6px 10px':''}" onclick="event.stopPropagation();hizliEtiketAc('${k.id}')">🏷️</button>`; }
 /* ================== DİĞER ================== */
 function bildir(m,sure){ const b=document.getElementById('bildirim'); b.textContent=m; b.style.display=m?'block':'none'; clearTimeout(b._t); b._t=setTimeout(()=>b.style.display='none',sure||2500); }
 document.getElementById('ara').addEventListener('input',()=>{ kisiLimit=100; cizKisiler(); });
