@@ -144,6 +144,13 @@
 
     <div class="kart">
       <b>💬 WhatsApp hazır mesajları</b>
+      <label>Mesajlar hangi WhatsApp'tan gitsin?</label>
+      <select id="waUygAyar" onchange="waUygulamaSec(this.value)">
+        <option value="is">WhatsApp Business (işletme)</option>
+        <option value="normal">Normal WhatsApp</option>
+        <option value="oto">Telefon karar versin</option>
+      </select>
+      <p class="alt">Telefonda iki WhatsApp da yüklüyse burada seçtiğin açılır (Android). iPhone'da telefonun varsayılanı açılır.</p>
       <p class="alt">{ad} yazan yere kişinin adı otomatik gelir.</p>
       <div id="sablonAyar"></div>
       <div class="satir" style="margin-top:10px;align-items:flex-start"><textarea id="yeniSablon" rows="2" placeholder="Yeni mesaj, örn: Merhaba {ad}, ..."></textarea><button class="b-ana" onclick="sablonEkle()">+ Ekle</button></div>
@@ -222,6 +229,7 @@
   <div class="ic">
     <b id="waBaslik">WhatsApp mesajı</b>
     <div class="alt" style="margin-top:4px">Bir mesaja dokun, WhatsApp hazır yazılmış olarak açılır.</div>
+    <div id="waUygSec" style="display:flex;gap:6px;margin-top:8px"></div>
     <div id="waListe"></div>
     <div class="butonlar"><button class="b-gri tam" onclick="document.getElementById('waModal').classList.remove('acik')">Vazgeç</button></div>
   </div>
@@ -707,10 +715,10 @@ function csvOku(metin){
 }
 
 /* ================== DOSYA YEDEĞİ ================== */
-function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:1,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,etiketler:etiketler(),sablonlar:sablonlar()}}); }
+function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:1,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,waUygulama:veri.ayar.waUygulama||null,etiketler:etiketler(),sablonlar:sablonlar()}}); }
 function yedekUygula(obj){
   if(!obj || !Array.isArray(obj.kisiler)) throw new Error('Geçersiz yedek dosyası');
-  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik={...VARSAYILAN_SIKLIK, ...(obj.ayar.siklik||veri.ayar.siklik)}; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; if(obj.ayar.etiketler) veri.ayar.etiketler=obj.ayar.etiketler; if(obj.ayar.sablonlar) veri.ayar.sablonlar=obj.ayar.sablonlar; }
+  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik={...VARSAYILAN_SIKLIK, ...(obj.ayar.siklik||veri.ayar.siklik)}; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; if(obj.ayar.etiketler) veri.ayar.etiketler=obj.ayar.etiketler; if(obj.ayar.sablonlar) veri.ayar.sablonlar=obj.ayar.sablonlar; if(obj.ayar.waUygulama) veri.ayar.waUygulama=obj.ayar.waUygulama; }
   veri.guncelleme = obj.guncelleme || Date.now();
 }
 function dosyaIndir(){
@@ -1080,12 +1088,31 @@ function waAc(id){
   document.getElementById('waBaslik').textContent=waKisi.ad+' — WhatsApp mesajı';
   document.getElementById('waListe').innerHTML = sablonlar().map((m,i)=>`<div class="gecmis" style="cursor:pointer" onclick="waGonder(${i})">${guvenli(sablonDoldur(m,waKisi))}</div>`).join('')
     + `<div class="gecmis" style="cursor:pointer;color:var(--gri)" onclick="waGonder(-1)">✏️ Boş mesaj (kendim yazacağım)</div>`;
+  cizWaUygSec();
   document.getElementById('waModal').classList.add('acik');
+}
+// Android'de iki WhatsApp varsa hangisinin açılacağını paket adıyla seçiyoruz
+const WA_PAKET={is:'com.whatsapp.w4b', normal:'com.whatsapp'};
+function waUygulama(){ return veri.ayar.waUygulama || 'is'; }
+function waUygulamaSec(v){ veri.ayar.waUygulama=v; kaydet(); const a=document.getElementById('waUygAyar'); if(a) a.value=v; if(waKisi) cizWaUygSec(); }
+function cizWaUygSec(){
+  const u=waUygulama(), btn=(v,ad)=>`<button class="${u===v?'b-ana':'b-gri'}" style="flex:1;padding:8px" onclick="waUygulamaSec('${v}')">${ad}</button>`;
+  document.getElementById('waUygSec').innerHTML = btn('is','💼 Business') + btn('normal','💬 Normal');
+}
+function androidMu(){ return /Android/i.test(navigator.userAgent); }
+function waAdres(numara, metin){
+  const u=waUygulama();
+  if(androidMu() && WA_PAKET[u]){
+    return 'intent://send?phone='+numara+(metin?'&text='+encodeURIComponent(metin):'')+'#Intent;scheme=whatsapp;package='+WA_PAKET[u]
+      +';S.browser_fallback_url='+encodeURIComponent('https://wa.me/'+numara+(metin?'?text='+encodeURIComponent(metin):''))+';end';
+  }
+  return 'https://wa.me/'+numara+(metin?'?text='+encodeURIComponent(metin):'');
 }
 function waGonder(i){
   const k=waKisi; if(!k) return;
   const metin = i>=0 ? sablonDoldur(sablonlar()[i],k) : '';
-  window.open('https://wa.me/'+waNumara(k.tel)+(metin?'?text='+encodeURIComponent(metin):''),'_blank');
+  const adres=waAdres(waNumara(k.tel), metin);
+  if(adres.startsWith('intent:')) location.href=adres; else window.open(adres,'_blank');
   gecmisEkle(k,'whatsapp', metin ? metin.slice(0,80)+(metin.length>80?'…':'') : '');
   document.getElementById('waModal').classList.remove('acik'); waKisi=null;
   kaydet();
@@ -1093,6 +1120,7 @@ function waGonder(i){
 function waButon(k,kucuk){ return k.tel ? `<button class="b-acik" style="${kucuk?'padding:6px 10px':''}" onclick="event.stopPropagation();waAc('${k.id}')">💬</button>` : ''; }
 // Ayarlar: şablon yönetimi
 function cizSablonAyar(){
+  const wa=document.getElementById('waUygAyar'); if(wa) wa.value=waUygulama();
   document.getElementById('sablonAyar').innerHTML = sablonlar().map((m,i)=>`
     <div class="satir" style="margin-top:8px;align-items:flex-start">
       <textarea rows="2" onchange="sablonDuzenle(${i},this.value)">${guvenli(m)}</textarea>
