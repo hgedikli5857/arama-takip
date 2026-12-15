@@ -277,6 +277,9 @@ const CLIENT_ID = '228230246092-rqj072vpe1hs420pome8jr9g75bdi667.apps.googleuser
 // Yıldız -> kaç günde bir aranacak (Ayarlar'dan değiştirilebilir)
 const VARSAYILAN_SIKLIK = {11:1, 10:2, 9:3, 8:7, 7:15, 6:30, 5:60, 4:90, 3:180, 2:365, 1:730};
 const SEVIYELER = [11,10,9,8,7,6,5,4,3,2,1]; // büyük sayı = daha sık
+const SECENEKLER = [...SEVIYELER, 0]; // 0 = takip etme (günlük plana hiç girmez)
+const TAKIPSIZ_GUN = 36500;
+function takipte(k){ return k.yildiz!==0; }
 const RENKLER=['#2563eb','#16a34a','#f59e0b','#dc2626','#9333ea','#0891b2','#db2777','#64748b'];
 const VARSAYILAN_ETIKETLER=[
   {id:'e1',ad:'Yeni aday',renk:'#2563eb',siklik:7},
@@ -319,18 +322,20 @@ function etiketSiklikBilgi(etIds){
   let en=null; (etIds||[]).forEach(id=>{ const e=etiketBul(id); if(e && e.siklik>0 && (!en || e.siklik<en.siklik)) en=e; }); return en;
 }
 function siklikHesap(yildiz, etIds){
+  if(yildiz===0) return TAKIPSIZ_GUN;
   const g=veri.ayar.siklik[yildiz]||180; const e=etiketSiklikBilgi(etIds);
   return (e && e.siklik<g) ? e.siklik : g;
 }
 function siklik(k){ return siklikHesap(k.yildiz, k.etiketler); }
 function kisiSiklikYaz(k){
+  if(!takipte(k)) return yildizYaz(0);
   const g=veri.ayar.siklik[k.yildiz]||180; const e=etiketSiklikBilgi(k.etiketler);
   if(e && e.siklik<g) return (e.siklik<=3?'🔥 ':e.siklik<=15?'⚡ ':'⏱ ')+aralikYaz(e.siklik)+' 🏷️ '+guvenli(e.ad);
   return yildizYaz(k.yildiz);
 }
 // Sıradaki arama tarihi = son arama + yıldızın süresi (erteleme varsa o)
 function siradaki(k){
-  const normal = k.planli || gunEkle(k.sonArama, siklik(k));
+  const normal = k.planli || (takipte(k) ? gunEkle(k.sonArama, siklik(k)) : '9999-12-31');
   return (k.erteleme && k.erteleme > normal) ? k.erteleme : normal;
 }
 // Günlük kota: tüm kişilerin "günlük yükü" toplamı (örn. 90 günde bir aranan 1 kişi = 1/90)
@@ -351,7 +356,7 @@ function bugununOdevi(){
   const kalan = Math.max(0, gunlukKota() - aranan.length);
   const planlilar = vadesi.filter(k=>k.planli), digerleri = vadesi.filter(k=>!k.planli);
   const normalListe = planlilar.concat(digerleri.slice(0, Math.max(0, kalan-planlilar.length)));
-  const dogumlar = veri.kisiler.filter(k=>dogumMu(k,bugun) && !aranan.includes(k) && !normalListe.includes(k));
+  const dogumlar = veri.kisiler.filter(k=>takipte(k) && dogumMu(k,bugun) && !aranan.includes(k) && !normalListe.includes(k));
   return {liste: dogumlar.concat(normalListe), aranan, toplamBekleyen: vadesi.length};
 }
 
@@ -364,7 +369,7 @@ function aralikYaz(g){
   if(g%30===0) return (g===30?'':(g/30)+' ')+'ayda bir';
   return g+' günde bir';
 }
-function yildizYaz(n){ const g=veri.ayar.siklik[n]||180; return (g<=3?'🔥 ':g<=15?'⚡ ':'⏱ ')+aralikYaz(g); }
+function yildizYaz(n){ if(n===0) return '🚫 Takip etme'; const g=veri.ayar.siklik[n]||180; return (g<=3?'🔥 ':g<=15?'⚡ ':'⏱ ')+aralikYaz(g); }
 function guvenli(s){ return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 function cizBugun(){
@@ -401,12 +406,12 @@ function cizBugun(){
 function cizKisiler(){
   const q = document.getElementById('ara').value.toLocaleLowerCase('tr');
   cizEtiketFiltre();
-  const l = veri.kisiler.filter(k=>(k.ad.toLocaleLowerCase('tr').includes(q) || (k.tel||'').includes(q)) && (!filtreEtiket || (k.etiketler||[]).includes(filtreEtiket)))
+  const l = veri.kisiler.filter(k=>(k.ad.toLocaleLowerCase('tr').includes(q) || (k.tel||'').includes(q)) && (!filtreEtiket || (filtreEtiket==='__takipsiz' ? !takipte(k) : (k.etiketler||[]).includes(filtreEtiket))))
     .sort((a,b)=>b.yildiz-a.yildiz || a.ad.localeCompare(b.ad,'tr'));
   const gosterilen=l.slice(0,kisiLimit);
   document.getElementById('kisiListe').innerHTML = (l.length ? gosterilen.map(k=>`
     <div class="kart" onclick="kisiFormu('${k.id}')"><div class="kisi"><div><b>${guvenli(k.ad)}</b>
-    <div class="alt">${guvenli(k.tel||'')} • sıradaki: ${tarihYaz(siradaki(k))}${k.planli?' 📅':''}</div>${etiketChip(k)}</div>
+    <div class="alt">${guvenli(k.tel||'')}${takipte(k)||k.planli?' • sıradaki: '+tarihYaz(siradaki(k)):''}${k.planli?' 📅':''}</div>${etiketChip(k)}</div>
     <span class="yildiz">${kisiSiklikYaz(k)}</span></div></div>`).join('')
     : '<div class="kart bos">Kişi bulunamadı</div>')
     + (l.length>kisiLimit ? `<button class="b-acik tam" onclick="kisiLimit+=100;cizKisiler()">Daha fazla göster (${l.length-kisiLimit} kişi daha)</button>` : '');
@@ -474,7 +479,7 @@ function cizSecListe(){
   const q=document.getElementById('secAra').value.toLocaleLowerCase('tr');
   const l=veri.kisiler.filter(k=>k.ad.toLocaleLowerCase('tr').includes(q)||(k.tel||'').includes(q)).sort((a,b)=>a.ad.localeCompare(b.ad,'tr')).slice(0,50);
   document.getElementById('secListe').innerHTML = l.map(k=>`<div class="kisi" style="padding:10px 0;border-top:1px solid #f1f5f9" onclick="gunePlanla('${k.id}')">
-      <div><b style="font-size:15px">${guvenli(k.ad)}</b><div class="alt">${kisiSiklikYaz(k)} • sıradaki: ${tarihYaz(siradaki(k))}</div></div><span style="font-size:22px;color:var(--ana)">+</span></div>`).join('')
+      <div><b style="font-size:15px">${guvenli(k.ad)}</b><div class="alt">${kisiSiklikYaz(k)}${takipte(k)?' • sıradaki: '+tarihYaz(siradaki(k)):''}</div></div><span style="font-size:22px;color:var(--ana)">+</span></div>`).join('')
     || '<div class="alt" style="padding:10px 0">Kişi bulunamadı.</div>';
 }
 function gunePlanla(id){
@@ -492,7 +497,7 @@ function plandanCikar(id){
 function cizAyarlar(){
   let rehberYok=false; try{ rehberYok=localStorage.getItem('aramaTakip_rehberYok')==='1'; }catch(_){}
   document.getElementById('rehberSecKutu').classList.toggle('gizli', rehberYok || !('contacts' in navigator && 'select' in (navigator.contacts||{})));
-  const sv=document.getElementById('iceSeviye'); if(!sv.options.length){ sv.innerHTML=SEVIYELER.map(i=>`<option value="${i}" ${i===2?'selected':''}>${yildizYaz(i)}</option>`).join(''); }
+  const sv=document.getElementById('iceSeviye'); if(!sv.options.length){ sv.innerHTML=SECENEKLER.map(i=>`<option value="${i}" ${i===2?'selected':''}>${yildizYaz(i)}</option>`).join(''); }
   cizEtiketAyar(); cizSablonAyar();
   const s = veri.ayar.siklik;
   document.getElementById('sikliklar').innerHTML = SEVIYELER.map(y=>
@@ -544,16 +549,17 @@ function kisiFormu(id){
   cizFormGecmis(duzenlenen);
   document.getElementById('fSon').value = duzenlenen && !duzenlenen.ilkTahmin ? duzenlenen.sonArama : '';
   document.getElementById('fPlan').value = duzenlenen?.planli || '';
-  secYildiz = duzenlenen?.yildiz||3; yildizCiz();
+  secYildiz = duzenlenen ? (duzenlenen.yildiz ?? 3) : 3; yildizCiz();
   secEtiketler = [...(duzenlenen?.etiketler||[])]; cizFormEtiket();
   document.getElementById('fSil').classList.toggle('gizli',!duzenlenen);
   document.getElementById('modal').classList.add('acik');
 }
 function yildizCiz(){
-  document.getElementById('fYildiz').innerHTML=SEVIYELER.map(i=>`<option value="${i}" ${i===secYildiz?'selected':''}>${yildizYaz(i)}</option>`).join('');
+  document.getElementById('fYildiz').innerHTML=SECENEKLER.map(i=>`<option value="${i}" ${i===secYildiz?'selected':''}>${yildizYaz(i)}</option>`).join('');
   const g=siklikHesap(secYildiz, secEtiketler); const fe=etiketSiklikBilgi(secEtiketler);
   document.getElementById('fSiklik').textContent = (fe && fe.siklik<(veri.ayar.siklik[secYildiz]||180)) ? '🏷️ "'+fe.ad+'" etiketi nedeniyle '+aralikYaz(fe.siklik)+' aranacak' : '';
   const son=document.getElementById('fSon').value || (duzenlenen && !duzenlenen.ilkTahmin ? duzenlenen.sonArama : '');
+  if(secYildiz===0){ document.getElementById('fSiklik').textContent='🚫 Bu kişi günlük plana alınmaz (etiket sıklığı da uygulanmaz).'; document.getElementById('fPlanBilgi').textContent='İstersen tarih seçerek tek seferlik arama planlayabilirsin.'; return; }
   document.getElementById('fPlanBilgi').textContent = son ? 'Boş bırakırsan sıklığa göre otomatik: '+tarihYaz(gunEkle(son,g)) : 'Boş bırakırsan sıklığa göre otomatik planlanır';
 }
 function modalKapat(){ document.getElementById('modal').classList.remove('acik'); }
@@ -581,7 +587,7 @@ function kisiSil(){
 async function iceAktar(input){
   const f=input.files[0]; if(!f) return;
   input.value='';
-  const seviye=parseInt(document.getElementById('iceSeviye').value)||3;
+  const seviye=(v=>isNaN(v)?3:v)(parseInt(document.getElementById('iceSeviye').value));
   if(!f.size){ alert('Seçilen dosya boş (0 KB).\n\nRehberi yeniden dışa aktarıp tekrar dene.'); return; }
   bildir('⏳ Dosya okunuyor...',600000);
   try{
@@ -639,7 +645,7 @@ async function rehberdenSec(){
       const tel=(c.tel||[]).find(t=>t&&t.replace(/\D/g,'').length>=10)||(c.tel||[])[0]||'';
       return {ad:((c.name||[])[0]||tel||'').trim(), tel};
     }).filter(y=>y.ad);
-    kisileriEkle(yeni, parseInt(document.getElementById('iceSeviye').value)||2);
+    kisileriEkle(yeni, (v=>isNaN(v)?2:v)(parseInt(document.getElementById('iceSeviye').value)));
   }catch(e){
     try{ localStorage.setItem('aramaTakip_rehberYok','1'); }catch(_){}
     document.getElementById('rehberSecKutu').classList.add('gizli');
@@ -917,7 +923,7 @@ function projeksiyon(gunSayisi){
       (gunFarki(b.sonraki,g)/siklik(b.k) - gunFarki(a.sonraki,g)/siklik(a.k)) || (b.k.yildiz-a.k.yildiz));
     const pl=vade.filter(x=>x.planli), dg=vade.filter(x=>!x.planli);
     const sec=pl.concat(dg.slice(0,Math.max(0,kota-pl.length)));
-    const hepsi=kopya.filter(x=>dogumMu(x.k,g) && !sec.includes(x)).concat(sec);
+    const hepsi=kopya.filter(x=>takipte(x.k) && dogumMu(x.k,g) && !sec.includes(x)).concat(sec);
     hepsi.forEach(x=>{ x.sonraki=gunEkle(g,siklik(x.k)); x.planli=false; });
     sonuc.push({tarih:g, kisiler:hepsi.map(x=>x.k)});
   }
@@ -951,7 +957,7 @@ async function takvimSenkron(elle){
     let sayi=0;
     for(const gun of projeksiyon(GUN_SAYISI)){
       if(!gun.kisiler.length) continue;
-      const aciklama=gun.kisiler.map(k=>'• '+k.ad+' ('+aralikYaz(siklik(k))+')'+((k.etiketler||[]).map(etiketBul).filter(Boolean).map(e=>' 🏷️'+e.ad).join(''))+(k.tel?' – '+k.tel:'')+(k.planli===gun.tarih?' 📅 planlı':'')+(dogumMu(k,gun.tarih)?' 🎂 doğum günü':'')+(k.not?'\n   📝 '+k.not:'')).join('\n')+'\n\n🔗 Uygulamayı aç: '+link;
+      const aciklama=gun.kisiler.map(k=>'• '+k.ad+' ('+(takipte(k)?aralikYaz(siklik(k)):'takip dışı')+')'+((k.etiketler||[]).map(etiketBul).filter(Boolean).map(e=>' 🏷️'+e.ad).join(''))+(k.tel?' – '+k.tel:'')+(k.planli===gun.tarih?' 📅 planlı':'')+(dogumMu(k,gun.tarih)?' 🎂 doğum günü':'')+(k.not?'\n   📝 '+k.not:'')).join('\n')+'\n\n🔗 Uygulamayı aç: '+link;
       await driveIstek(`${T}/calendars/${cid}/events`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
         summary:'📞 Aranacaklar ('+gun.kisiler.length+')', description:aciklama,
         start:{dateTime:gun.tarih+'T'+saat+':00',timeZone:tz}, end:{dateTime:gun.tarih+'T'+saatEkle(saat,30)+':00',timeZone:tz},
@@ -1006,7 +1012,9 @@ function formEtiketDegistir(id){ secEtiketler = secEtiketler.includes(id) ? secE
 function cizEtiketFiltre(){
   const say=id=>veri.kisiler.filter(k=>(k.etiketler||[]).includes(id)).length;
   const tumu=`<span class="etiket secim" onclick="filtreSec(null)" style="${!filtreEtiket?'background:var(--ana);color:#fff;border-color:var(--ana)':'color:var(--gri);border-color:#cbd5e1'}">Tümü (${veri.kisiler.length})</span>`;
-  document.getElementById('etiketFiltre').innerHTML = tumu + etiketler().map(e=>{
+  const tsay=veri.kisiler.filter(k=>!takipte(k)).length;
+  const takipsizChip = tsay ? `<span class="etiket secim" onclick="filtreSec('__takipsiz')" style="${filtreEtiket==='__takipsiz'?'background:#64748b;color:#fff;border-color:#64748b':'color:#64748b;border-color:#94a3b8'}">🚫 Takip edilmeyen (${tsay})</span>` : '';
+  document.getElementById('etiketFiltre').innerHTML = tumu + takipsizChip + etiketler().map(e=>{
     const on=filtreEtiket===e.id;
     return `<span class="etiket secim" onclick="filtreSec('${e.id}')" style="${on?`background:${e.renk};color:#fff;border-color:${e.renk}`:`color:${e.renk};border-color:${e.renk}88`}">${guvenli(e.ad)} (${say(e.id)})</span>`;
   }).join('');
