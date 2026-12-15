@@ -404,7 +404,7 @@ function cizBugun(){
       return `<div class="kart">
         <div class="kisi" style="cursor:pointer" onclick="kisiFormu('${k.id}')"><div><b>${guvenli(k.ad)}</b> <span class="alt">›</span><div class="yildiz">${kisiSiklikYaz(k)}</div>${etiketChip(k)}
         ${dogumMu(k,bugun)?'<div class="alt" style="color:#db2777;font-weight:700">🎂 Bugün doğum günü!</div>':''}${k.planli?'<div class="alt" style="color:var(--ana);font-weight:600">📅 Planlı arama</div>':''}<div class="alt">Son arama: ${okunur(k.ilkTahmin?null:k.sonArama)}${gec>7?' • <span class="gecikti">'+gec+' gün gecikti</span>':''}</div>
-        ${k.not?`<div class="alt">📝 ${guvenli(k.not)}</div>`:''}${sonNot(k)}</div></div>
+        </div></div>
         <div class="butonlar">
           ${k.tel?`<a class="btn b-acik" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞 Ara</a>`:''}${waButon(k)}
           <button class="b-ana" onclick="aradim('${k.id}')">✅ Aradım</button>
@@ -465,7 +465,7 @@ function cizTakvim(){
   const baslik=fark===0?'Bugün':fark===1?'Yarın':tarihYaz(seciliGun);
   const kisiler=liste.map(k=>`<div class="kisi" style="padding:8px 0;border-top:1px solid #f1f5f9">
       <div onclick="kisiFormu('${k.id}')"><b style="font-size:15px">${guvenli(k.ad)}</b>${dogumMu(k,seciliGun)?' 🎂':''}${k.planli===seciliGun?' <span class="alt" style="color:var(--ana);font-weight:600">📅 planlı</span>':''}
-      <div class="alt">${kisiSiklikYaz(k)}${k.not?' • 📝 '+guvenli(k.not):''}</div>${etiketChip(k)}</div>
+      <div class="alt">${kisiSiklikYaz(k)}</div>${etiketChip(k)}</div>
       <div style="display:flex;gap:6px">
         ${k.tel?`<a class="btn b-acik" style="padding:6px 10px" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞</a>`:''}${waButon(k,true)}${etiketButon(k,true)}
         ${k.planli===seciliGun?`<button class="b-kirmizi" style="padding:6px 10px" onclick="plandanCikar('${k.id}')">✕</button>`:''}
@@ -986,7 +986,7 @@ async function takvimSenkron(elle){
     let sayi=0;
     for(const gun of projeksiyon(GUN_SAYISI)){
       if(!gun.kisiler.length) continue;
-      const aciklama=gun.kisiler.map(k=>'• '+k.ad+' ('+(takipte(k)?aralikYaz(siklik(k)):'takip dışı')+')'+((k.etiketler||[]).map(etiketBul).filter(Boolean).map(e=>' 🏷️'+e.ad).join(''))+(k.tel?' – '+k.tel:'')+(k.planli===gun.tarih?' 📅 planlı':'')+(dogumMu(k,gun.tarih)?' 🎂 doğum günü':'')+(k.not?'\n   📝 '+k.not:'')).join('\n')+'\n\n🔗 Uygulamayı aç: '+link;
+      const aciklama=gun.kisiler.map(k=>'• '+k.ad+' ('+(takipte(k)?aralikYaz(siklik(k)):'takip dışı')+')'+((k.etiketler||[]).map(etiketBul).filter(Boolean).map(e=>' 🏷️'+e.ad).join(''))+(k.tel?' – '+k.tel:'')+(k.planli===gun.tarih?' 📅 planlı':'')+(dogumMu(k,gun.tarih)?' 🎂 doğum günü':'')).join('\n')+'\n\n🔗 Uygulamayı aç: '+link;
       await driveIstek(`${T}/calendars/${cid}/events`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
         summary:'📞 Aranacaklar ('+gun.kisiler.length+')', description:aciklama,
         start:{dateTime:gun.tarih+'T'+saat+':00',timeZone:tz}, end:{dateTime:gun.tarih+'T'+saatEkle(saat,30)+':00',timeZone:tz},
