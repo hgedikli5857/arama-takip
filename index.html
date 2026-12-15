@@ -62,6 +62,13 @@
   .ay-say{position:absolute;bottom:2px;left:50%;transform:translateX(-50%);font-size:10px;background:var(--acik);color:var(--ana);border-radius:8px;padding:0 5px;font-weight:700}
   .ay-gun.secili .ay-say{background:#fff}
   .etiketler{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+  .etk-kutu{border:1px solid #cbd5e1;border-radius:12px;padding:10px;margin-top:12px;background:#f8fafc}
+  .etk-izgara{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+  .etk{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;cursor:pointer;font-size:13px;user-select:none}
+  .etk .isaret{width:26px;height:26px;border:2px solid #94a3b8;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0}
+  .etk.v .isaret{border-color:#16a34a;background:#dcfce7}
+  .etk.x .isaret{border-color:#dc2626;background:#fee2e2}
+  .etk .ad{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .etiket{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;border:1px solid;white-space:nowrap}
   .etiket.secim{font-size:13px;padding:5px 10px;cursor:pointer}
   #etiketFiltre,#fEtiket{display:flex;flex-wrap:wrap;gap:6px}
@@ -164,6 +171,12 @@
     </div>
 
     <div class="kart">
+      <b>🎟️ Etkinlik adları</b>
+      <p class="alt">Kişi kartındaki 10 onay kutusunun adları. Örn: "Ocak tanıtımı", "Webinar 1".</p>
+      <div id="etkinlikAyar"></div>
+    </div>
+
+    <div class="kart">
       <b>📥 Rehberden içe aktar</b>
       <p class="alt">Telefon rehberinden dışa aktardığın .vcf (vCard) ya da .csv dosyasını seç. Fotoğraflı büyük rehberler de olur (1000+ kişi). Numarası olmayanlar ve zaten kayıtlı olanlar atlanır.</p>
       <label>İçe aktarılanlar ne sıklıkla aransın?</label><select id="iceSeviye"></select>
@@ -258,6 +271,7 @@
     <div class="alt" id="fPlanBilgi"></div>
     <label>Doğum günü (isteğe bağlı)</label><input id="fDogum" type="date">
     <label>Etiketler</label><div id="fEtiket" style="margin-top:6px"></div>
+    <div class="etk-kutu"><b>🎟️ Etkinlikler</b><div class="alt">Dokun: boş → ✔️ geldi → ❌ gelmedi → boş</div><div class="etk-izgara" id="fEtkinlik"></div></div>
     <label>Not</label><textarea id="fNot" rows="2"></textarea>
     <div id="fGecmis"></div>
     <div class="butonlar">
@@ -388,7 +402,7 @@ function cizBugun(){
     ol.innerHTML = liste.map(k=>{
       const gec = gunFarki(siradaki(k),bugun);
       return `<div class="kart">
-        <div class="kisi"><div><b>${guvenli(k.ad)}</b><div class="yildiz">${kisiSiklikYaz(k)}</div>${etiketChip(k)}
+        <div class="kisi" style="cursor:pointer" onclick="kisiFormu('${k.id}')"><div><b>${guvenli(k.ad)}</b> <span class="alt">›</span><div class="yildiz">${kisiSiklikYaz(k)}</div>${etiketChip(k)}
         ${dogumMu(k,bugun)?'<div class="alt" style="color:#db2777;font-weight:700">🎂 Bugün doğum günü!</div>':''}${k.planli?'<div class="alt" style="color:var(--ana);font-weight:600">📅 Planlı arama</div>':''}<div class="alt">Son arama: ${okunur(k.ilkTahmin?null:k.sonArama)}${gec>7?' • <span class="gecikti">'+gec+' gün gecikti</span>':''}</div>
         ${k.not?`<div class="alt">📝 ${guvenli(k.not)}</div>`:''}${sonNot(k)}</div></div>
         <div class="butonlar">
@@ -498,7 +512,7 @@ function cizAyarlar(){
   let rehberYok=false; try{ rehberYok=localStorage.getItem('aramaTakip_rehberYok')==='1'; }catch(_){}
   document.getElementById('rehberSecKutu').classList.toggle('gizli', rehberYok || !('contacts' in navigator && 'select' in (navigator.contacts||{})));
   const sv=document.getElementById('iceSeviye'); if(!sv.options.length){ sv.innerHTML=SECENEKLER.map(i=>`<option value="${i}" ${i===2?'selected':''}>${yildizYaz(i)}</option>`).join(''); }
-  cizEtiketAyar(); cizSablonAyar();
+  cizEtiketAyar(); cizSablonAyar(); cizEtkinlikAyar();
   const s = veri.ayar.siklik;
   document.getElementById('sikliklar').innerHTML = SEVIYELER.map(y=>
     `<label>Seviye ${y} — <span class="yildiz">${yildizYaz(y)}</span></label><input type="number" min="1" id="sik${y}" value="${s[y]}" onchange="ayarKaydet()">`).join('');
@@ -538,7 +552,20 @@ function ulasamadim(id){
   kaydet(); cizBugun(); bildir(k.ad+' 2 gün sonraya ertelendi');
 }
 
-let duzenlenen=null, secYildiz=3;
+let duzenlenen=null, secYildiz=3, secEtkinlik=[];
+/* ================== ETKİNLİK ONAY KUTULARI ================== */
+const ETKINLIK_SAYI=10;
+function etkinlikAdlari(){ const a=veri.ayar.etkinlikler||[]; return Array.from({length:ETKINLIK_SAYI},(_,i)=>a[i]||('Etkinlik '+(i+1))); }
+function cizFormEtkinlik(){
+  const ad=etkinlikAdlari();
+  document.getElementById('fEtkinlik').innerHTML = ad.map((n,i)=>{ const d=secEtkinlik[i]||'';
+    return `<div class="etk ${d}" onclick="etkinlikDegistir(${i})"><span class="isaret">${d==='v'?'✔️':d==='x'?'❌':''}</span><span class="ad">${guvenli(n)}</span></div>`; }).join('');
+}
+function etkinlikDegistir(i){ const d=secEtkinlik[i]||''; secEtkinlik[i] = d===''?'v':d==='v'?'x':''; cizFormEtkinlik(); }
+function cizEtkinlikAyar(){
+  document.getElementById('etkinlikAyar').innerHTML = etkinlikAdlari().map((n,i)=>`<div class="satir" style="margin-top:6px;align-items:center"><span class="alt" style="width:22px">${i+1}.</span><input value="${guvenli(n)}" onchange="etkinlikAdDegistir(${i},this.value)"></div>`).join('');
+}
+function etkinlikAdDegistir(i,v){ const a=etkinlikAdlari(); a[i]=v.trim()||('Etkinlik '+(i+1)); veri.ayar.etkinlikler=a; kaydet(); bildir('🎟️ Kaydedildi'); }
 function kisiFormu(id){
   duzenlenen = id? bul(id) : null;
   document.getElementById('formBaslik').textContent = duzenlenen?'Kişiyi düzenle':'Yeni kişi';
@@ -551,6 +578,7 @@ function kisiFormu(id){
   document.getElementById('fPlan').value = duzenlenen?.planli || '';
   secYildiz = duzenlenen ? (duzenlenen.yildiz ?? 3) : 3; yildizCiz();
   secEtiketler = [...(duzenlenen?.etiketler||[])]; cizFormEtiket();
+  secEtkinlik = [...(duzenlenen?.etkinlik||[])]; cizFormEtkinlik();
   document.getElementById('fSil').classList.toggle('gizli',!duzenlenen);
   document.getElementById('modal').classList.add('acik');
 }
@@ -571,15 +599,16 @@ function kisiKaydet(){
   const k = duzenlenen || {id:Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
   const yildizDegisti = duzenlenen && duzenlenen.yildiz!==secYildiz;
   k.ad=ad; k.tel=document.getElementById('fTel').value.trim(); k.not=document.getElementById('fNot').value.trim(); k.yildiz=secYildiz; k.etiketler=[...secEtiketler]; k.dogum=document.getElementById('fDogum').value||null;
+  k.etkinlik = secEtkinlik.some(Boolean) ? Array.from({length:ETKINLIK_SAYI},(_,i)=>secEtkinlik[i]||'') : undefined; if(!k.etkinlik) delete k.etkinlik;
   if(son){ k.sonArama=son; k.ilkTahmin=false; }
   else if(!duzenlenen || (yildizDegisti && k.ilkTahmin)){ k.sonArama=yayilmisTarih(secYildiz); k.ilkTahmin=true; }
   const plan=document.getElementById('fPlan').value; k.planli = (plan && plan>=bugunStr()) ? plan : null;
   if(!duzenlenen) veri.kisiler.push(k);
-  kaydet(); modalKapat(); cizKisiler(); if(!document.getElementById('s-takvim').classList.contains('gizli')) cizTakvim(); bildir('Kaydedildi');
+  kaydet(); modalKapat(); acikSayfayiYenile(); bildir('Kaydedildi');
 }
 function kisiSil(){
   if(!confirm(duzenlenen.ad+' silinsin mi?')) return;
-  veri.kisiler=veri.kisiler.filter(k=>k!==duzenlenen); kaydet(); modalKapat(); cizKisiler();
+  veri.kisiler=veri.kisiler.filter(k=>k!==duzenlenen); kaydet(); modalKapat(); acikSayfayiYenile();
 }
 
 /* ================== REHBERDEN İÇE AKTARMA ================== */
@@ -721,10 +750,10 @@ function csvOku(metin){
 }
 
 /* ================== DOSYA YEDEĞİ ================== */
-function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:1,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,waUygulama:veri.ayar.waUygulama||null,etiketler:etiketler(),sablonlar:sablonlar()}}); }
+function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:1,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,waUygulama:veri.ayar.waUygulama||null,etkinlikler:veri.ayar.etkinlikler||null,etiketler:etiketler(),sablonlar:sablonlar()}}); }
 function yedekUygula(obj){
   if(!obj || !Array.isArray(obj.kisiler)) throw new Error('Geçersiz yedek dosyası');
-  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik={...VARSAYILAN_SIKLIK, ...(obj.ayar.siklik||veri.ayar.siklik)}; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; if(obj.ayar.etiketler) veri.ayar.etiketler=obj.ayar.etiketler; if(obj.ayar.sablonlar) veri.ayar.sablonlar=obj.ayar.sablonlar; if(obj.ayar.waUygulama) veri.ayar.waUygulama=obj.ayar.waUygulama; }
+  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik={...VARSAYILAN_SIKLIK, ...(obj.ayar.siklik||veri.ayar.siklik)}; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; if(obj.ayar.etiketler) veri.ayar.etiketler=obj.ayar.etiketler; if(obj.ayar.sablonlar) veri.ayar.sablonlar=obj.ayar.sablonlar; if(obj.ayar.waUygulama) veri.ayar.waUygulama=obj.ayar.waUygulama; if(obj.ayar.etkinlikler) veri.ayar.etkinlikler=obj.ayar.etkinlikler; }
   veri.guncelleme = obj.guncelleme || Date.now();
 }
 function dosyaIndir(){
