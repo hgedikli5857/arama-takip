@@ -282,7 +282,7 @@
     <b id="formBaslik">Yeni kişi</b>
     <label>Ad soyad</label><input id="fAd">
     <label>Telefon</label><input id="fTel" type="tel">
-    <label>Ne sıklıkla aranacak?</label><select id="fYildiz" onchange="secYildiz=parseInt(this.value);yildizCiz()"></select>
+    <label>Ne sıklıkla aranacak?</label><select id="fYildiz" onchange="secYildiz=parseInt(this.value);secElle=true;yildizCiz()"></select>
     <div class="alt" id="fSiklik"></div>
     <label>Son aradığım tarih (bilmiyorsan boş bırak)</label><input id="fSon" type="date" onchange="yildizCiz()">
     <label>Sonraki arama tarihi (isteğe bağlı)</label><input id="fPlan" type="date">
@@ -353,16 +353,21 @@ function okunur(str){ if(!str) return 'hiç'; const f=gunFarki(str,bugunStr()); 
 function etiketSiklikBilgi(etIds){
   let en=null; (etIds||[]).forEach(id=>{ const e=etiketBul(id); if(e && e.siklik>0 && (!en || e.siklik<en.siklik)) en=e; }); return en;
 }
-function siklikHesap(yildiz, etIds){
+// Kural: SON YAPILAN AYAR geçerli.
+// Kişiye elle sıklık verildiyse (yildizElle) o kullanılır; yoksa sıklığı olan etiket varsa etiketin sıklığı; yoksa kişinin sıklığı.
+// "Takip etme" her zaman geçerlidir.
+function siklikHesap(yildiz, etIds, elle){
   if(yildiz===0) return TAKIPSIZ_GUN;
-  const g=veri.ayar.siklik[yildiz]||180; const e=etiketSiklikBilgi(etIds);
-  return (e && e.siklik<g) ? e.siklik : g;
+  const g=veri.ayar.siklik[yildiz]||180; if(elle) return g;
+  const e=etiketSiklikBilgi(etIds);
+  return e ? e.siklik : g;
 }
-function siklik(k){ return siklikHesap(k.yildiz, k.etiketler); }
+function siklik(k){ return siklikHesap(k.yildiz, k.etiketler, k.yildizElle); }
+function etiketSiklikliMi(id){ const e=etiketBul(id); return !!(e && e.siklik>0); }
 function kisiSiklikYaz(k){
   if(!takipte(k)) return yildizYaz(0);
-  const g=veri.ayar.siklik[k.yildiz]||180; const e=etiketSiklikBilgi(k.etiketler);
-  if(e && e.siklik<g) return (e.siklik<=3?'🔥 ':e.siklik<=15?'⚡ ':'⏱ ')+aralikYaz(e.siklik)+' 🏷️ '+guvenli(e.ad);
+  const e=k.yildizElle?null:etiketSiklikBilgi(k.etiketler);
+  if(e) return (e.siklik<=3?'🔥 ':e.siklik<=15?'⚡ ':'⏱ ')+aralikYaz(e.siklik)+' 🏷️ '+guvenli(e.ad);
   return yildizYaz(k.yildiz);
 }
 // Sıradaki arama tarihi = son arama + yıldızın süresi (erteleme varsa o)
@@ -480,6 +485,7 @@ function topluEtiketAc(ekle){
 }
 function topluEtiketUygula(eid,ekle){
   let n=0; veri.kisiler.forEach(k=>{ if(!topluSecili.has(k.id)) return; const l=k.etiketler||[];
+    if(ekle && etiketSiklikliMi(eid)) delete k.yildizElle;
     if(ekle && topluTekEtiket){ if(l.length!==1 || l[0]!==eid){ k.etiketler=[eid]; n++; } }
     else if(ekle && !l.includes(eid)){ k.etiketler=l.concat(eid); n++; } else if(!ekle && l.includes(eid)){ k.etiketler=l.filter(x=>x!==eid); n++; } });
   const ad=etiketBul(eid).ad; topluSecili.clear(); // işlem sonrası seçim sıfırlanır: bir sonraki etiket aynı kişilere yanlışlıkla eklenmesin
@@ -508,7 +514,7 @@ function topluSiklikAc(){
     SECENEKLER.map(i=>`<button class="b-acik" style="width:100%;text-align:left" onclick="topluSiklikUygula(${i})">${yildizYaz(i)}</button>`).join(''));
 }
 function topluSiklikUygula(seviye){
-  let n=0; veri.kisiler.forEach(k=>{ if(topluSecili.has(k.id) && k.yildiz!==seviye){ k.yildiz=seviye; n++; } });
+  let n=0; veri.kisiler.forEach(k=>{ if(topluSecili.has(k.id)){ if(k.yildiz!==seviye || !k.yildizElle) n++; k.yildiz=seviye; k.yildizElle=true; } });
   topluSecili.clear(); kaydet(); topluModalKapat(); cizKisiler(); cizBugun(); bildir('⏱ '+n+' kişi: '+yildizYaz(seviye)+' • seçim temizlendi',4000);
 }
 
@@ -632,7 +638,7 @@ function ulasamadim(id){
   kaydet(); cizBugun(); bildir(k.ad+' 2 gün sonraya ertelendi');
 }
 
-let duzenlenen=null, secYildiz=3, secEtkinlik=[];
+let duzenlenen=null, secYildiz=3, secEtkinlik=[], secElle=false;
 /* ================== ETKİNLİK ONAY KUTULARI ================== */
 const ETKINLIK_SAYI=10;
 function etkinlikAdlari(){ const a=veri.ayar.etkinlikler||[]; return Array.from({length:ETKINLIK_SAYI},(_,i)=>a[i]||('Etkinlik '+(i+1))); }
@@ -656,16 +662,18 @@ function kisiFormu(id){
   cizFormGecmis(duzenlenen);
   document.getElementById('fSon').value = duzenlenen && !duzenlenen.ilkTahmin ? duzenlenen.sonArama : '';
   document.getElementById('fPlan').value = duzenlenen?.planli || '';
-  secYildiz = duzenlenen ? (duzenlenen.yildiz ?? 3) : 3; yildizCiz();
-  secEtiketler = [...(duzenlenen?.etiketler||[])]; cizFormEtiket();
+  secYildiz = duzenlenen ? (duzenlenen.yildiz ?? 3) : 3; secElle = !!(duzenlenen && duzenlenen.yildizElle); yildizCiz();
+  secEtiketler = [...(duzenlenen?.etiketler||[])]; cizFormEtiket(); yildizCiz();
   secEtkinlik = [...(duzenlenen?.etkinlik||[])]; cizFormEtkinlik();
   document.getElementById('fSil').classList.toggle('gizli',!duzenlenen);
   document.getElementById('modal').classList.add('acik');
 }
 function yildizCiz(){
   document.getElementById('fYildiz').innerHTML=SECENEKLER.map(i=>`<option value="${i}" ${i===secYildiz?'selected':''}>${yildizYaz(i)}</option>`).join('');
-  const g=siklikHesap(secYildiz, secEtiketler); const fe=etiketSiklikBilgi(secEtiketler);
-  document.getElementById('fSiklik').textContent = (fe && fe.siklik<(veri.ayar.siklik[secYildiz]||180)) ? '🏷️ "'+fe.ad+'" etiketi nedeniyle '+aralikYaz(fe.siklik)+' aranacak' : '';
+  const g=siklikHesap(secYildiz, secEtiketler, secElle); const fe=etiketSiklikBilgi(secEtiketler);
+  document.getElementById('fSiklik').textContent = !fe ? '' : secElle
+    ? '✋ Kişiye özel sıklık geçerli: '+aralikYaz(g)+' ("'+fe.ad+'" etiketinin sıklığı uygulanmıyor)'
+    : '🏷️ "'+fe.ad+'" etiketine göre '+aralikYaz(fe.siklik)+' aranacak. Yukarıdan sıklık seçersen kişiye özel sıklık geçerli olur.';
   const son=document.getElementById('fSon').value || (duzenlenen && !duzenlenen.ilkTahmin ? duzenlenen.sonArama : '');
   if(secYildiz===0){ document.getElementById('fSiklik').textContent='🚫 Bu kişi günlük plana alınmaz (etiket sıklığı da uygulanmaz).'; document.getElementById('fPlanBilgi').textContent='İstersen tarih seçerek tek seferlik arama planlayabilirsin.'; return; }
   document.getElementById('fPlanBilgi').textContent = son ? 'Boş bırakırsan sıklığa göre otomatik: '+tarihYaz(gunEkle(son,g)) : 'Boş bırakırsan sıklığa göre otomatik planlanır';
@@ -678,7 +686,7 @@ function kisiKaydet(){
   const son=document.getElementById('fSon').value;
   const k = duzenlenen || {id:Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
   const yildizDegisti = duzenlenen && duzenlenen.yildiz!==secYildiz;
-  k.ad=ad; k.tel=document.getElementById('fTel').value.trim(); k.not=document.getElementById('fNot').value.trim(); k.yildiz=secYildiz; k.etiketler=[...secEtiketler]; k.dogum=document.getElementById('fDogum').value||null;
+  k.ad=ad; k.tel=document.getElementById('fTel').value.trim(); k.not=document.getElementById('fNot').value.trim(); k.yildiz=secYildiz; if(secElle) k.yildizElle=true; else delete k.yildizElle; k.etiketler=[...secEtiketler]; k.dogum=document.getElementById('fDogum').value||null;
   k.etkinlik = secEtkinlik.some(Boolean) ? Array.from({length:ETKINLIK_SAYI},(_,i)=>secEtkinlik[i]||'') : undefined; if(!k.etkinlik) delete k.etkinlik;
   if(son){ k.sonArama=son; k.ilkTahmin=false; }
   else if(!duzenlenen || (yildizDegisti && k.ilkTahmin)){ k.sonArama=yayilmisTarih(secYildiz); k.ilkTahmin=true; }
@@ -1177,7 +1185,7 @@ function cizFormEtiket(){
     return `<span class="etiket secim" onclick="formEtiketDegistir('${e.id}')" style="${on?`background:${e.renk};color:#fff;border-color:${e.renk}`:`color:${e.renk};border-color:${e.renk}88`}">${on?'✓ ':''}${guvenli(e.ad)}</span>`;
   }).join('') || '<span class="alt">Ayarlar\'dan etiket ekleyebilirsin.</span>';
 }
-function formEtiketDegistir(id){ secEtiketler = secEtiketler.includes(id) ? secEtiketler.filter(x=>x!==id) : secEtiketler.concat(id); cizFormEtiket(); yildizCiz(); }
+function formEtiketDegistir(id){ const ekle=!secEtiketler.includes(id); secEtiketler = ekle ? secEtiketler.concat(id) : secEtiketler.filter(x=>x!==id); if(ekle && etiketSiklikliMi(id)) secElle=false; cizFormEtiket(); yildizCiz(); }
 // Kişiler sekmesindeki filtre satırı
 function cizEtiketFiltre(){
   const say=id=>veri.kisiler.filter(k=>(k.etiketler||[]).includes(id)).length;
@@ -1200,7 +1208,7 @@ function cizEtiketAyar(){
     </div>
     <div class="satir" style="margin-top:4px;align-items:center"><span class="alt" style="white-space:nowrap">📞 Arama sıklığı:</span>
       <select onchange="etiketSiklik('${e.id}',this.value)" style="padding:8px">${['<option value="0">Yıldıza göre (etiket etkilemez)</option>'].concat(ETIKET_SIKLIKLAR.map(g=>`<option value="${g}" ${e.siklik===g?'selected':''}>${aralikYaz(g)}</option>`)).join('')}</select>
-    </div>`).join('') + '<div class="alt" style="margin-top:8px">Bir kişide hem yıldız hem etiket sıklığı varsa daha sık olan geçerlidir.</div>';
+    </div>`).join('') + '<div class="alt" style="margin-top:8px">Son yapılan ayar geçerlidir: etikete sıklık verirsen o etiketteki herkes bu sıklıkla aranır. Sonra bir kişiye (ya da toplu seçimle) ayrı sıklık verirsen o kişide kendi sıklığı geçerli olur.</div>';
 }
 function etiketEkle(){
   const inp=document.getElementById('yeniEtiket'); const ad=inp.value.trim(); if(!ad) return;
@@ -1209,7 +1217,7 @@ function etiketEkle(){
   inp.value=''; kaydet(); cizEtiketAyar(); bildir('🏷️ '+ad+' eklendi');
 }
 function etiketAd(id,ad){ ad=ad.trim(); if(!ad) return; etiketBul(id).ad=ad; kaydet(); }
-function etiketSiklik(id,v){ const e=etiketBul(id); e.siklik=parseInt(v)||0; kaydet(); const n=veri.kisiler.filter(k=>(k.etiketler||[]).includes(id)).length; bildir('🏷️ '+e.ad+': '+(e.siklik?aralikYaz(e.siklik)+' ('+n+' kişi)':'yıldıza göre')); }
+function etiketSiklik(id,v){ const e=etiketBul(id); e.siklik=parseInt(v)||0; if(e.siklik) veri.kisiler.forEach(k=>{ if((k.etiketler||[]).includes(id)) delete k.yildizElle; }); kaydet(); cizKisiler(); const n=veri.kisiler.filter(k=>(k.etiketler||[]).includes(id)).length; bildir('🏷️ '+e.ad+': '+(e.siklik?aralikYaz(e.siklik)+' ('+n+' kişi)':'yıldıza göre')); }
 function etiketRenk(id,r){ etiketBul(id).renk=r; kaydet(); cizEtiketAyar(); }
 function etiketSil(id){
   const e=etiketBul(id); const n=veri.kisiler.filter(k=>(k.etiketler||[]).includes(id)).length;
@@ -1334,7 +1342,7 @@ function cizHizliEtiket(){
 function hizliEtiketDegistir(eid){
   const k=etiketKisi; if(!k) return;
   const l=k.etiketler||[];
-  k.etiketler = l.includes(eid) ? l.filter(x=>x!==eid) : l.concat(eid);
+  if(l.includes(eid)) k.etiketler=l.filter(x=>x!==eid); else { k.etiketler=l.concat(eid); if(etiketSiklikliMi(eid)) delete k.yildizElle; }
   kaydet(); cizHizliEtiket(); acikSayfayiYenile();
 }
 function hizliEtiketKapat(){ etiketKisi=null; document.getElementById('etiketModal').classList.remove('acik'); }
