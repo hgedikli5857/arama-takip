@@ -18,6 +18,12 @@
   header h1{font-size:20px}
   header p{font-size:13px;opacity:.85;margin-top:4px}
   main{padding:12px;max-width:640px;margin:0 auto}
+  .toplu-bar{position:sticky;top:0;z-index:5;background:#ecfdf5;border:2px solid var(--ana);border-radius:12px;padding:10px;margin-bottom:10px}
+  .toplu-bar .satir{flex-wrap:wrap;gap:6px}
+  .toplu-bar button{padding:8px 10px;font-size:13px}
+  .kutu-sec{width:24px;height:24px;border:2px solid #94a3b8;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;margin-right:10px;flex-shrink:0;font-size:15px;color:#fff}
+  .kart.secili{outline:2px solid var(--ana);background:#f0fdfa}
+  .kart.secili .kutu-sec{background:var(--ana);border-color:var(--ana)}
   .kart{background:#fff;border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
   .kisi{display:flex;justify-content:space-between;align-items:center;gap:8px}
   .kisi b{font-size:16px}
@@ -109,9 +115,11 @@
   <section id="s-kisiler" class="gizli">
     <div class="satir" style="margin-bottom:10px">
       <input id="ara" placeholder="🔍 Kişi ara...">
+      <button class="b-gri" id="topluBtn" onclick="topluModAc()">☑️ Seç</button>
       <button class="b-ana" onclick="kisiFormu()">+ Ekle</button>
     </div>
     <div id="etiketFiltre" style="margin-bottom:10px"></div>
+    <div id="topluBar"></div>
     <div id="kisiListe"></div>
   </section>
 
@@ -249,6 +257,14 @@
 </div>
 
 <!-- Hızlı etiket penceresi (Bugün ve Takvim'den) -->
+<div class="modal" id="topluModal" onclick="if(event.target===this)topluModalKapat()">
+  <div class="ic">
+    <b id="topluBaslik">Toplu işlem</b>
+    <div class="alt" id="topluAciklama" style="margin-top:4px"></div>
+    <div id="topluIcerik" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px"></div>
+    <div class="butonlar"><button class="b-gri tam" onclick="topluModalKapat()">Kapat</button></div>
+  </div>
+</div>
 <div class="modal" id="etiketModal" onclick="if(event.target===this)hizliEtiketKapat()">
   <div class="ic">
     <b id="hizliEtiketBaslik">Etiketler</b>
@@ -423,14 +439,60 @@ function cizKisiler(){
   const l = veri.kisiler.filter(k=>(k.ad.toLocaleLowerCase('tr').includes(q) || (k.tel||'').includes(q)) && (!filtreEtiket || (filtreEtiket==='__takipsiz' ? !takipte(k) : (k.etiketler||[]).includes(filtreEtiket))))
     .sort((a,b)=>b.yildiz-a.yildiz || a.ad.localeCompare(b.ad,'tr'));
   const gosterilen=l.slice(0,kisiLimit);
+  sonFiltre=l; cizTopluBar();
   document.getElementById('kisiListe').innerHTML = (l.length ? gosterilen.map(k=>`
-    <div class="kart" onclick="kisiFormu('${k.id}')"><div class="kisi"><div><b>${guvenli(k.ad)}</b>
-    <div class="alt">${guvenli(k.tel||'')}${takipte(k)||k.planli?' • sıradaki: '+tarihYaz(siradaki(k)):''}${k.planli?' 📅':''}</div>${etiketChip(k)}</div>
+    <div class="kart${topluMod&&topluSecili.has(k.id)?' secili':''}" onclick="${topluMod?`topluDegistir('${k.id}')`:`kisiFormu('${k.id}')`}"><div class="kisi"><div style="display:flex;align-items:flex-start">${topluMod?'<span class="kutu-sec">✓</span>':''}<div><b>${guvenli(k.ad)}</b>
+    <div class="alt">${guvenli(k.tel||'')}${takipte(k)||k.planli?' • sıradaki: '+tarihYaz(siradaki(k)):''}${k.planli?' 📅':''}</div>${etiketChip(k)}</div></div>
     <span class="yildiz">${kisiSiklikYaz(k)}</span></div></div>`).join('')
     : '<div class="kart bos">Kişi bulunamadı</div>')
     + (l.length>kisiLimit ? `<button class="b-acik tam" onclick="kisiLimit+=100;cizKisiler()">Daha fazla göster (${l.length-kisiLimit} kişi daha)</button>` : '');
 }
 let kisiLimit=100;
+
+/* ================== TOPLU SEÇİM (Kişiler) ================== */
+let topluMod=false, topluSecili=new Set(), sonFiltre=[];
+function topluModAc(){ topluMod=!topluMod; topluSecili.clear(); document.getElementById('topluBtn').textContent=topluMod?'✕ Bitti':'☑️ Seç'; cizKisiler(); }
+function topluDegistir(id){ topluSecili.has(id)?topluSecili.delete(id):topluSecili.add(id); cizKisiler(); }
+function topluTumu(){ const hepsi=sonFiltre.length && sonFiltre.every(k=>topluSecili.has(k.id)); sonFiltre.forEach(k=>hepsi?topluSecili.delete(k.id):topluSecili.add(k.id)); cizKisiler(); }
+function cizTopluBar(){
+  const el=document.getElementById('topluBar'); if(!topluMod){ el.innerHTML=''; return; }
+  const n=topluSecili.size, hepsi=sonFiltre.length && sonFiltre.every(k=>topluSecili.has(k.id)), d=n?'':' disabled style="opacity:.45"';
+  el.innerHTML=`<div class="toplu-bar">
+    <div class="satir" style="justify-content:space-between;align-items:center"><b>${n} kişi seçili</b>
+      <button class="b-acik" onclick="topluTumu()">${hepsi?'Seçimi kaldır':'Tümünü seç ('+sonFiltre.length+')'}</button></div>
+    <div class="satir" style="margin-top:8px">
+      <button class="b-ana"${d} onclick="topluEtiketAc(true)">🏷️ Etiket ekle</button>
+      <button class="b-gri"${d} onclick="topluEtiketAc(false)">Etiket kaldır</button>
+      <button class="b-gri"${d} onclick="topluSiklikAc()">⏱ Sıklık</button>
+    </div>
+    <div class="alt" style="margin-top:6px">İpucu: aramaya <b>!</b> yazınca adında ! olanlar listelenir, sonra "Tümünü seç".</div></div>`;
+}
+function topluModalAc(baslik,aciklama,html){ document.getElementById('topluBaslik').textContent=baslik; document.getElementById('topluAciklama').innerHTML=aciklama; document.getElementById('topluIcerik').innerHTML=html; document.getElementById('topluModal').classList.add('acik'); }
+function topluModalKapat(){ document.getElementById('topluModal').classList.remove('acik'); }
+function topluEtiketAc(ekle){
+  const chip=e=>`<span class="etiket secim" style="color:${e.renk};border-color:${e.renk}" onclick="topluEtiketUygula('${e.id}',${ekle})">${guvenli(e.ad)}</span>`;
+  topluModalAc(ekle?'🏷️ Etiket ekle':'Etiket kaldır', topluSecili.size+' kişiye uygulanacak. Bir etikete dokun.',
+    etiketler().map(chip).join('') + (ekle?`<div class="satir" style="width:100%;margin-top:10px"><input id="topluYeniEtiket" placeholder="Yeni etiket adı"><button class="b-ana" onclick="topluYeniEtiket()">+ Oluştur ve ekle</button></div>`:''));
+}
+function topluEtiketUygula(eid,ekle){
+  let n=0; veri.kisiler.forEach(k=>{ if(!topluSecili.has(k.id)) return; const l=k.etiketler||[];
+    if(ekle && !l.includes(eid)){ k.etiketler=l.concat(eid); n++; } else if(!ekle && l.includes(eid)){ k.etiketler=l.filter(x=>x!==eid); n++; } });
+  kaydet(); topluModalKapat(); cizKisiler(); bildir('🏷️ '+n+' kişi'+(ekle?'ye "':'den "')+etiketBul(eid).ad+'" '+(ekle?'eklendi':'kaldırıldı'));
+}
+function topluYeniEtiket(){
+  const ad=document.getElementById('topluYeniEtiket').value.trim(); if(!ad) return;
+  if(!veri.ayar.etiketler) veri.ayar.etiketler=[];
+  const e={id:'e'+Date.now().toString(36), ad, renk:RENKLER[veri.ayar.etiketler.length%RENKLER.length]};
+  veri.ayar.etiketler.push(e); topluEtiketUygula(e.id,true);
+}
+function topluSiklikAc(){
+  topluModalAc('⏱ Arama sıklığı', topluSecili.size+' kişinin sıklığı değişecek.',
+    SECENEKLER.map(i=>`<button class="b-acik" style="width:100%;text-align:left" onclick="topluSiklikUygula(${i})">${yildizYaz(i)}</button>`).join(''));
+}
+function topluSiklikUygula(seviye){
+  let n=0; veri.kisiler.forEach(k=>{ if(topluSecili.has(k.id) && k.yildiz!==seviye){ k.yildiz=seviye; n++; } });
+  kaydet(); topluModalKapat(); cizKisiler(); cizBugun(); bildir('⏱ '+n+' kişi: '+yildizYaz(seviye));
+}
 
 // Uygulama içi takvim: aylık görünüm + seçili günün listesi
 let takvimAy=null, seciliGun=null;
