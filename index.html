@@ -134,7 +134,7 @@
       <b>☁️ Hesap ve Drive</b>
       <div id="driveDurum" class="alt" style="margin-top:6px"></div>
       <div class="butonlar">
-        <button class="b-acik" onclick="driveYedekle(true)">Şimdi kaydet</button>
+        <button class="b-acik" onclick="driveYedekle(true)">🔄 Şimdi eşitle</button>
         <button class="b-gri" onclick="driveGeriYukle()">Drive'dan yeniden yükle</button>
         <button class="b-kirmizi" onclick="cikisYap()">Çıkış yap</button>
       </div>
@@ -336,6 +336,7 @@ function yukle(){
   return {kisiler:[], ayar:{siklik:{...VARSAYILAN_SIKLIK}, gunlukMax:0, etiketler:VARSAYILAN_ETIKETLER.map(e=>({...e})), sablonlar:[...VARSAYILAN_SABLONLAR]}, guncelleme:0, sonYedek:0};
 }
 function kaydet(){
+  try{ degisimIsaretle(); }catch(e){}
   veri.guncelleme = Date.now();
   localStorage.setItem(ANAHTAR, JSON.stringify(veri));
   otomatikYedekPlanla();
@@ -854,10 +855,11 @@ function csvOku(metin){
 }
 
 /* ================== DOSYA YEDEĞİ ================== */
-function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:1,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,waUygulama:veri.ayar.waUygulama||null,etkinlikler:veri.ayar.etkinlikler||null,etiketler:etiketler(),sablonlar:sablonlar()}}); }
+function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:2,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,silinenler:veri.silinenler||{},ayarZaman:veri.ayarZaman||{},kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,waUygulama:veri.ayar.waUygulama||null,etkinlikler:veri.ayar.etkinlikler||null,etiketler:etiketler(),sablonlar:sablonlar()}}); }
 function yedekUygula(obj){
   if(!obj || !Array.isArray(obj.kisiler)) throw new Error('Geçersiz yedek dosyası');
   veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik={...VARSAYILAN_SIKLIK, ...(obj.ayar.siklik||veri.ayar.siklik)}; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; if(obj.ayar.etiketler) veri.ayar.etiketler=obj.ayar.etiketler; if(obj.ayar.sablonlar) veri.ayar.sablonlar=obj.ayar.sablonlar; if(obj.ayar.waUygulama) veri.ayar.waUygulama=obj.ayar.waUygulama; if(obj.ayar.etkinlikler) veri.ayar.etkinlikler=obj.ayar.etkinlikler; }
+  if(obj.silinenler) veri.silinenler=obj.silinenler; if(obj.ayarZaman) veri.ayarZaman=obj.ayarZaman;
   veri.guncelleme = obj.guncelleme || Date.now();
 }
 function dosyaIndir(){
@@ -913,7 +915,7 @@ async function driveIstek(url, secenek={}){
 }
 async function driveDosyaBul(){
   const q=encodeURIComponent("name='"+DRIVE_DOSYA+"'");
-  const r=await driveIstek('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id,modifiedTime)&q='+q);
+  const r=await driveIstek('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)&q='+q);
   const j=await r.json(); return j.files && j.files[0];
 }
 async function driveOku(){
@@ -922,16 +924,69 @@ async function driveOku(){
   return r.json();
 }
 
-/* --- Giriş: Drive'daki veriyle telefondakini karşılaştır, yeni olanı kullan --- */
-async function senkronize(){
-    const uzak=await driveOku();
-    if(uzak && (uzak.guncelleme||0) >= (veri.guncelleme||0)){
-      yedekUygula(uzak); veri.sonYedek=Date.now(); yerelYaz();
-    } else if(veri.kisiler.length){
-      await driveYedekle(false); // telefondaki daha yeni: Drive'a gönder
-    }
-    yerelYaz(); durumYaz('kaydedildi');
+/* --- Eşitleme: cihazdaki ve Drive'daki veriyi KİŞİ KİŞİ birleştirir, hiçbir cihaz diğerini ezmez ---
+   Her kişinin ve her ayarın "son değişiklik zamanı" tutulur (kaydet() bunu kendiliğinden işaretler).
+   Birleştirirken her kişi için en son değiştirilen taraf kazanır; silinen kişiler "silinenler" listesiyle aktarılır.
+   İki cihaz aynı anda yazıp biri diğerini ezse bile, ezilen cihaz bir sonraki eşitlemede kendi yeni halini geri yazar. */
+const AYAR_ESIT=['siklik','gunlukMax','takvim','takvimSaat','takvimId','waUygulama','etkinlikler','etiketler','sablonlar'];
+let anlikKisi=new Map(), anlikAyar={};
+function kisiImza(k){ const {_d,...x}=k; return JSON.stringify(x); }
+function anlikAl(){ anlikKisi=new Map(veri.kisiler.map(k=>[k.id,kisiImza(k)])); anlikAyar={}; AYAR_ESIT.forEach(a=>anlikAyar[a]=JSON.stringify(veri.ayar[a]===undefined?null:veri.ayar[a])); }
+function degisimIsaretle(){
+  const simdi=Date.now(), varolan=new Set();
+  if(!veri.silinenler) veri.silinenler={}; if(!veri.ayarZaman) veri.ayarZaman={};
+  veri.kisiler.forEach(k=>{ varolan.add(k.id); const im=kisiImza(k); if(anlikKisi.get(k.id)!==im){ k._d=simdi; anlikKisi.set(k.id,im); } });
+  [...anlikKisi.keys()].forEach(id=>{ if(!varolan.has(id)){ veri.silinenler[id]=simdi; anlikKisi.delete(id); } });
+  AYAR_ESIT.forEach(a=>{ const im=JSON.stringify(veri.ayar[a]===undefined?null:veri.ayar[a]); if(anlikAyar[a]!==im){ veri.ayarZaman[a]=simdi; anlikAyar[a]=im; } });
+  const sinir=simdi-90*864e5; Object.keys(veri.silinenler).forEach(id=>{ if(veri.silinenler[id]<sinir) delete veri.silinenler[id]; });
 }
+function esitVeri(o){ return {kisiler:o.kisiler||[], ayar:o.ayar||{}, silinenler:o.silinenler||{}, ayarZaman:o.ayarZaman||{}}; }
+function birlestir(yerel, uzak){
+  const yeniYerel=(yerel.guncelleme||0)>=(uzak.guncelleme||0);
+  const sil={...(uzak.silinenler||{})}; Object.entries(yerel.silinenler||{}).forEach(([id,t])=>{ if(!(sil[id]>=t)) sil[id]=t; });
+  const mL=new Map((yerel.kisiler||[]).map(k=>[k.id,k])), mR=new Map((uzak.kisiler||[]).map(k=>[k.id,k]));
+  const sira=[...mL.keys(), ...[...mR.keys()].filter(id=>!mL.has(id))];
+  const kisiler=[];
+  sira.forEach(id=>{ const l=mL.get(id), rr=mR.get(id); let k;
+    if(!l) k=rr; else if(!rr) k=l;
+    else { const dl=l._d||0, dr=rr._d||0; k = dl>dr ? l : dr>dl ? rr : (yeniYerel ? l : rr); }
+    if(sil[id] && sil[id]>=(k._d||0)) return; // bu kişi sonradan silinmiş
+    kisiler.push(k); });
+  const ayar={}, ayarZaman={}, zL=yerel.ayarZaman||{}, zR=uzak.ayarZaman||{};
+  new Set([...Object.keys(yerel.ayar||{}),...Object.keys(uzak.ayar||{})]).forEach(a=>{
+    const tl=zL[a]||0, tr=zR[a]||0, yerelden = tl>tr || (tl===tr && yeniYerel);
+    let v = yerelden ? (yerel.ayar||{})[a] : (uzak.ayar||{})[a]; if(v===undefined) v = yerelden ? (uzak.ayar||{})[a] : (yerel.ayar||{})[a];
+    if(v!==undefined) ayar[a]=v; const t=Math.max(tl,tr); if(t) ayarZaman[a]=t; });
+  return {kisiler, ayar, silinenler:sil, ayarZaman};
+}
+async function driveYaz(icerik){
+  const mevcut=await driveDosyaBul(), sinir='sinir'+Date.now();
+  const meta = mevcut? {} : {name:DRIVE_DOSYA, parents:['appDataFolder']};
+  const govde=`--${sinir}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${sinir}\r\nContent-Type: application/json\r\n\r\n${icerik}\r\n--${sinir}--`;
+  const url = mevcut? `https://www.googleapis.com/upload/drive/v3/files/${mevcut.id}?uploadType=multipart` : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+  await driveIstek(url,{method:mevcut?'PATCH':'POST', headers:{'Content-Type':'multipart/related; boundary='+sinir}, body:govde});
+}
+// Tek giriş noktası: oku → birleştir → gerekirse cihaza uygula → gerekirse Drive'a yaz
+async function esitle(){
+  for(let deneme=0; deneme<3; deneme++){
+    const bas=veri.guncelleme;
+    const yerel=JSON.parse(yedekVerisi());
+    const uzak=await driveOku();
+    if(veri.guncelleme!==bas) continue; // okurken cihazda değişiklik oldu: baştan
+    let sonuc;
+    if(!uzak) sonuc=esitVeri(yerel);
+    else if(!yerel.kisiler.length && !veri.sonYedek) sonuc=esitVeri(uzak);
+    else sonuc=birlestir(yerel, uzak);
+    const S=JSON.stringify(sonuc), cihazFarkli = S!==JSON.stringify(esitVeri(yerel)), driveFarkli = !uzak || S!==JSON.stringify(esitVeri(uzak));
+    const zaman = (cihazFarkli && driveFarkli) ? Date.now() : Math.max(yerel.guncelleme||0, (uzak&&uzak.guncelleme)||0);
+    if(cihazFarkli){ yedekUygula({...sonuc, guncelleme:zaman}); }
+    if(driveFarkli){ await driveYaz(JSON.stringify({uygulama:'arama-takip',surum:2,tarih:new Date().toISOString(),guncelleme:zaman,...sonuc})); }
+    veri.guncelleme=zaman; veri.sonYedek=Date.now(); anlikAl(); yerelYaz();
+    if(cihazFarkli){ try{ acikSayfayiYenile(); }catch(e){} }
+    return {cihazFarkli, driveFarkli};
+  }
+}
+async function senkronize(){ await esitle(); yerelYaz(); durumYaz('kaydedildi'); }
 async function girisYap(){
   document.getElementById('girisHata').textContent='';
   try{
@@ -948,14 +1003,9 @@ let yedekleniyor=false, tekrarGerek=false;
 async function driveYedekle(elle){
   if(yedekleniyor){ tekrarGerek=true; return; } yedekleniyor=true; durumYaz('kaydediliyor');
   try{
-    const mevcut=await driveDosyaBul();
-    const sinir='sinir'+Date.now();
-    const meta = mevcut? {} : {name:DRIVE_DOSYA, parents:['appDataFolder']};
-    const govde=`--${sinir}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${sinir}\r\nContent-Type: application/json\r\n\r\n${yedekVerisi()}\r\n--${sinir}--`;
-    const url = mevcut? `https://www.googleapis.com/upload/drive/v3/files/${mevcut.id}?uploadType=multipart` : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
-    await driveIstek(url,{method:mevcut?'PATCH':'POST', headers:{'Content-Type':'multipart/related; boundary='+sinir}, body:govde});
-    veri.sonYedek=Date.now(); yerelYaz(); durumYaz('kaydedildi'); takvimPlanla();
-    if(elle) bildir('☁️ Drive\'a kaydedildi');
+    await esitle();
+    durumYaz('kaydedildi'); takvimPlanla();
+    if(elle) bildir('🔄 Eşitlendi');
   }catch(e){
     durumYaz(e.message==='oturum'?'oturum':'hata');
     if(elle && e.message!=='oturum') bildir('Kaydedilemedi: '+e.message);
@@ -963,6 +1013,10 @@ async function driveYedekle(elle){
   finally{ yedekleniyor=false; if(tekrarGerek){ tekrarGerek=false; driveYedekle(false); } }
 }
 let yedekZamanlayici=null;
+// Uygulama öne gelince ve açıkken her dakika diğer cihazların değişikliklerini çek
+function arkaPlanEsitle(){ if(document.visibilityState==='visible' && veri.driveBagli && tokenUygun() && !yedekleniyor) driveYedekle(false); }
+document.addEventListener('visibilitychange', arkaPlanEsitle);
+setInterval(arkaPlanEsitle, 60000);
 function otomatikYedekPlanla(){
   durumYaz('bekliyor');
   clearTimeout(yedekZamanlayici);
@@ -978,7 +1032,7 @@ async function driveGeriYukle(){
     if(!tokenGecerli()) await tokenAl();
     const o=await driveOku(); if(!o) return bildir('Drive\'da kayıt bulunamadı');
     if(!confirm('Drive\'daki '+o.kisiler.length+' kişilik kayıt yüklensin mi?')) return;
-    yedekUygula(o); yerelYaz(); bildir('Drive\'dan yüklendi ✅'); sayfa('bugun');
+    yedekUygula(o); anlikAl(); yerelYaz(); bildir('Drive\'dan yüklendi ✅'); sayfa('bugun');
   }catch(e){ bildir('Yüklenemedi: '+e.message); }
 }
 function cikisYap(){
@@ -998,7 +1052,8 @@ function durumYaz(d){
   el.onclick = (d==='oturum'||d==='hata') ? ()=>tokenAl().then(()=>driveYedekle(true)).catch(e=>bildir(e.message)) : null;
   el.style.textDecoration = el.onclick ? 'underline' : 'none';
   const dd=document.getElementById('driveDurum');
-  if(dd) dd.textContent = 'Son kayıt: '+(veri.sonYedek? new Date(veri.sonYedek).toLocaleString('tr-TR') : 'henüz yok');
+  if(dd) dd.innerHTML = '👤 Hesap: <b>'+guvenli(kayitliEposta()||'bilinmiyor')+'</b><br>Son eşitleme: '+(veri.sonYedek? new Date(veri.sonYedek).toLocaleString('tr-TR') : 'henüz yok')
+    +'<br><span style="color:#b45309">Tüm cihazlarda aynı Google hesabıyla gir; farklı hesaplar ayrı listeler tutar.</span>';
 }
 function yedekUyarisi(){ document.getElementById('yedekUyari').innerHTML=''; }
 function driveDurumYaz(){ durumYaz(tokenUygun()?'kaydedildi':'oturum'); cizTakvimAyar(); }
@@ -1360,6 +1415,7 @@ localStorage.setItem(ANAHTAR,JSON.stringify(veri));
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); // tarayıcıdan veriyi silmemesini iste
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) cizBugun(); });
+anlikAl(); // değişiklik takibi için başlangıç durumu
 // Daha önce giriş yapıldıysa giriş ekranını gösterme
 if(veri.driveBagli){
   document.getElementById('giris').style.display='none';
