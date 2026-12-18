@@ -134,7 +134,7 @@
 
     <div class="kart">
       <div class="kisi"><b>📅 Google Takvim'e ekle</b><input type="checkbox" id="takvimAcik" style="width:auto;transform:scale(1.4)" onchange="takvimAcKapa(this.checked)"></div>
-      <p class="alt">Önümüzdeki 14 günün aranacakları takviminde "Arama Takip" adlı ayrı bir takvimde görünür, saati gelince bildirim gelir.</p>
+      <p class="alt">Google Takvim'e her gün aynı saatte tekrarlayan <b>tek bir hatırlatma</b> eklenir: "📞 Bugünün aramaları". Bildirime dokununca uygulama açılır, güncel liste orada.</p>
       <div class="alt" id="takvimDurum" style="margin-top:6px"></div>
       <div id="takvimDetay" class="gizli">
         <label>Hatırlatma saati</label><input type="time" id="takvimSaat" value="10:00" onchange="takvimSaatDegisti()">
@@ -961,47 +961,68 @@ function projeksiyon(gunSayisi){
 function saatEkle(saat,dk){ const [h,m]=saat.split(':').map(Number); const t=Math.min(h*60+m+dk,23*60+59); return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'); }
 
 let takvimCalisiyor=false, takvimTekrar=false;
+// Google Takvim'de TEK bir tekrarlayan günlük hatırlatma tutulur (sabit kimlikli, kopya oluşmaz)
+const TAKVIM_ETKINLIK_ID='aramatakipgunluk';
 async function takvimSenkron(elle){
   if(!veri.ayar.takvim || !tokenUygun()) return;
   if(takvimCalisiyor){ takvimTekrar=true; return; } takvimCalisiyor=true;
   const T='https://www.googleapis.com/calendar/v3';
   const tz=Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul';
   try{
+    // 1) Uygulamanın açtığı "Arama Takip" takvimlerini bul; fazlalarını sil (eski sürümlerden kalan kopyalar)
+    try{
+      const r=await driveIstek(T+'/users/me/calendarList?maxResults=250');
+      const hepsi=((await r.json()).items||[]).filter(c=>c.summary==='Arama Takip' && c.accessRole==='owner');
+      if(hepsi.length){
+        const kalan = hepsi.find(c=>c.id===veri.ayar.takvimId) || hepsi[0];
+        for(const c of hepsi) if(c.id!==kalan.id){ try{ await driveIstek(T+'/calendars/'+encodeURIComponent(c.id),{method:'DELETE'}); }catch(e){} }
+        if(veri.ayar.takvimId!==kalan.id){ veri.ayar.takvimId=kalan.id; kaydet(); }
+      }
+    }catch(e){ /* izin yoksa geç */ }
     if(!veri.ayar.takvimId){
-      const r=await driveIstek(T+'/calendars',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({summary:'Arama Takip',description:'Arama Takip uygulamasının günlük arama listesi',timeZone:tz})});
-      veri.ayar.takvimId=(await r.json()).id; yerelYaz();
+      const r=await driveIstek(T+'/calendars',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({summary:'Arama Takip',description:'Arama Takip uygulamasının günlük arama hatırlatması',timeZone:tz})});
+      veri.ayar.takvimId=(await r.json()).id; kaydet();
     }
     const cid=encodeURIComponent(veri.ayar.takvimId);
-    const bas=new Date(); bas.setHours(0,0,0,0);
-    let mevcut;
+    // 2) Takvimdeki eski günlük listeleri temizle (tekrarlayan hatırlatma hariç)
+    let sayfa='', silinen=0;
     try{
-      const r=await driveIstek(`${T}/calendars/${cid}/events?singleEvents=true&maxResults=250&timeMin=${encodeURIComponent(bas.toISOString())}`);
-      mevcut=(await r.json()).items||[];
+      do{
+        const r=await driveIstek(`${T}/calendars/${cid}/events?maxResults=250${sayfa?'&pageToken='+sayfa:''}`);
+        const j=await r.json();
+        for(const e of (j.items||[])) if(e.id!==TAKVIM_ETKINLIK_ID && e.status!=='cancelled'){ try{ await driveIstek(`${T}/calendars/${cid}/events/${e.id}`,{method:'DELETE'}); silinen++; }catch(x){} }
+        sayfa=j.nextPageToken||'';
+      }while(sayfa);
     }catch(e){
-      if(/404/.test(e.message)){ veri.ayar.takvimId=null; yerelYaz(); takvimCalisiyor=false; return takvimSenkron(elle); } // takvim silinmişse yeniden aç
+      if(/404/.test(e.message)){ veri.ayar.takvimId=null; kaydet(); takvimCalisiyor=false; return takvimSenkron(elle); }
       throw e;
     }
-    for(const e of mevcut) await driveIstek(`${T}/calendars/${cid}/events/${e.id}`,{method:'DELETE'});
-    const saat=veri.ayar.takvimSaat||'10:00', link=location.origin+location.pathname;
-    let sayi=0;
-    for(const gun of projeksiyon(GUN_SAYISI)){
-      if(!gun.kisiler.length) continue;
-      const aciklama=gun.kisiler.map(k=>'• '+k.ad+' ('+(takipte(k)?aralikYaz(siklik(k)):'takip dışı')+')'+((k.etiketler||[]).map(etiketBul).filter(Boolean).map(e=>' 🏷️'+e.ad).join(''))+(k.tel?' – '+k.tel:'')+(k.planli===gun.tarih?' 📅 planlı':'')+(dogumMu(k,gun.tarih)?' 🎂 doğum günü':'')).join('\n')+'\n\n🔗 Uygulamayı aç: '+link;
-      await driveIstek(`${T}/calendars/${cid}/events`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-        summary:'📞 Aranacaklar ('+gun.kisiler.length+')', description:aciklama,
-        start:{dateTime:gun.tarih+'T'+saat+':00',timeZone:tz}, end:{dateTime:gun.tarih+'T'+saatEkle(saat,30)+':00',timeZone:tz},
-        reminders:{useDefault:false,overrides:[{method:'popup',minutes:0}]}, source:{title:'Arama Takip',url:link}
-      })});
-      sayi++;
+    // 3) Tek tekrarlayan etkinliği oluştur ya da güncelle
+    const saat=veri.ayar.takvimSaat||'10:00', link=location.origin+location.pathname, bas=bugunStr();
+    const govde={
+      summary:'📞 Bugünün aramaları',
+      description:'Bugün kimleri arayacağını görmek için uygulamayı aç:\n'+link,
+      start:{dateTime:bas+'T'+saat+':00',timeZone:tz}, end:{dateTime:bas+'T'+saatEkle(saat,15)+':00',timeZone:tz},
+      recurrence:['RRULE:FREQ=DAILY'],
+      reminders:{useDefault:false,overrides:[{method:'popup',minutes:0}]}, source:{title:'Arama Takip',url:link}
+    };
+    let var_=false;
+    try{ const r=await driveIstek(`${T}/calendars/${cid}/events/${TAKVIM_ETKINLIK_ID}`); const e=await r.json(); var_ = e.status!=='cancelled'; }catch(e){}
+    if(var_){
+      await driveIstek(`${T}/calendars/${cid}/events/${TAKVIM_ETKINLIK_ID}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...govde,id:TAKVIM_ETKINLIK_ID})});
+    } else {
+      try{ await driveIstek(`${T}/calendars/${cid}/events`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...govde,id:TAKVIM_ETKINLIK_ID})}); }
+      catch(e){ if(/409/.test(e.message)) await driveIstek(`${T}/calendars/${cid}/events/${TAKVIM_ETKINLIK_ID}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...govde,id:TAKVIM_ETKINLIK_ID})}); else throw e; }
     }
-    veri.ayar.takvimSon=bugunStr(); yerelYaz();
-    if(elle) bildir('📅 Takvim güncellendi ('+sayi+' gün)');
+    veri.ayar.takvimSon=bugunStr(); veri.ayar.takvimSaatYazilan=saat; yerelYaz();
+    if(elle) bildir('📅 Takvim güncellendi: her gün '+saat+' hatırlatma'+(silinen?' ('+silinen+' eski kayıt temizlendi)':''));
   }catch(e){ if(elle) bildir('Takvim güncellenemedi: '+e.message); }
-  finally{ takvimCalisiyor=false; if(takvimTekrar){ takvimTekrar=false; takvimSenkron(false); } }
+  finally{ takvimCalisiyor=false; if(takvimTekrar){ takvimTekrar=false; takvimPlanla(); } }
   cizTakvimAyar();
 }
 let takvimZamanlayici=null;
-function takvimPlanla(){ if(!veri.ayar.takvim) return; clearTimeout(takvimZamanlayici); takvimZamanlayici=setTimeout(()=>takvimSenkron(false),3000); }
+function takvimGerekli(){ return veri.ayar.takvim && (veri.ayar.takvimSon!==bugunStr() || (veri.ayar.takvimSaatYazilan||'')!==(veri.ayar.takvimSaat||'10:00')); }
+function takvimPlanla(){ if(!takvimGerekli()) return; clearTimeout(takvimZamanlayici); takvimZamanlayici=setTimeout(()=>takvimSenkron(false),3000); }
 async function takvimAcKapa(acik){
   if(acik){
     veri.ayar.takvim=true;
