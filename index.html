@@ -176,6 +176,8 @@
       <p class="alt">Rengi değiştirmek için noktaya, adı değiştirmek için yazıya dokun.</p>
       <div id="etiketAyar"></div>
       <div class="satir" style="margin-top:10px"><input id="yeniEtiket" placeholder="Yeni etiket adı"><button class="b-ana" onclick="etiketEkle()">+ Ekle</button></div>
+      <button class="b-kirmizi tam" style="margin-top:10px" onclick="tumEtiketleriSifirla()">🧹 Tüm kişilerden etiketleri kaldır</button>
+      <div class="alt" style="margin-top:4px">Etiketlerin kendisi silinmez, sadece kişilerin üzerinden kaldırılır.</div>
     </div>
 
     <div class="kart">
@@ -450,7 +452,7 @@ function cizKisiler(){
 let kisiLimit=100;
 
 /* ================== TOPLU SEÇİM (Kişiler) ================== */
-let topluMod=false, topluSecili=new Set(), sonFiltre=[];
+let topluMod=false, topluSecili=new Set(), sonFiltre=[], topluTekEtiket=true;
 function topluModAc(){ topluMod=!topluMod; topluSecili.clear(); document.getElementById('topluBtn').textContent=topluMod?'✕ Bitti':'☑️ Seç'; cizKisiler(); }
 function topluDegistir(id){ topluSecili.has(id)?topluSecili.delete(id):topluSecili.add(id); cizKisiler(); }
 function topluTumu(){ const hepsi=sonFiltre.length && sonFiltre.every(k=>topluSecili.has(k.id)); sonFiltre.forEach(k=>hepsi?topluSecili.delete(k.id):topluSecili.add(k.id)); cizKisiler(); }
@@ -464,6 +466,7 @@ function cizTopluBar(){
       <button class="b-ana"${d} onclick="topluEtiketAc(true)">🏷️ Etiket ekle</button>
       <button class="b-gri"${d} onclick="topluEtiketAc(false)">Etiket kaldır</button>
       <button class="b-gri"${d} onclick="topluSiklikAc()">⏱ Sıklık</button>
+      <button class="b-gri"${d} onclick="topluEtiketTemizle()">🧹 Etiketleri temizle</button>
     </div>
     <div class="alt" style="margin-top:6px">İpucu: aramaya <b>!</b> yazınca adında ! olanlar listelenir, sonra "Tümünü seç".</div></div>`;
 }
@@ -471,13 +474,16 @@ function topluModalAc(baslik,aciklama,html){ document.getElementById('topluBasli
 function topluModalKapat(){ document.getElementById('topluModal').classList.remove('acik'); }
 function topluEtiketAc(ekle){
   const chip=e=>`<span class="etiket secim" style="color:${e.renk};border-color:${e.renk}" onclick="topluEtiketUygula('${e.id}',${ekle})">${guvenli(e.ad)}</span>`;
-  topluModalAc(ekle?'🏷️ Etiket ekle':'Etiket kaldır', topluSecili.size+' kişiye uygulanacak. Bir etikete dokun.',
+  topluModalAc(ekle?'🏷️ Etiket ekle':'Etiket kaldır', topluSecili.size+' kişiye uygulanacak. Bir etikete dokun.'
+    +(ekle?`<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:600;color:#111"><input type="checkbox" id="topluTek" ${topluTekEtiket?'checked':''} onchange="topluTekEtiket=this.checked" style="width:20px;height:20px"> Önceki etiketlerini kaldır (sadece bu etiket kalsın)</label>`:''),
     etiketler().map(chip).join('') + (ekle?`<div class="satir" style="width:100%;margin-top:10px"><input id="topluYeniEtiket" placeholder="Yeni etiket adı"><button class="b-ana" onclick="topluYeniEtiket()">+ Oluştur ve ekle</button></div>`:''));
 }
 function topluEtiketUygula(eid,ekle){
   let n=0; veri.kisiler.forEach(k=>{ if(!topluSecili.has(k.id)) return; const l=k.etiketler||[];
-    if(ekle && !l.includes(eid)){ k.etiketler=l.concat(eid); n++; } else if(!ekle && l.includes(eid)){ k.etiketler=l.filter(x=>x!==eid); n++; } });
-  kaydet(); topluModalKapat(); cizKisiler(); bildir('🏷️ '+n+' kişi'+(ekle?'ye "':'den "')+etiketBul(eid).ad+'" '+(ekle?'eklendi':'kaldırıldı'));
+    if(ekle && topluTekEtiket){ if(l.length!==1 || l[0]!==eid){ k.etiketler=[eid]; n++; } }
+    else if(ekle && !l.includes(eid)){ k.etiketler=l.concat(eid); n++; } else if(!ekle && l.includes(eid)){ k.etiketler=l.filter(x=>x!==eid); n++; } });
+  const ad=etiketBul(eid).ad; topluSecili.clear(); // işlem sonrası seçim sıfırlanır: bir sonraki etiket aynı kişilere yanlışlıkla eklenmesin
+  kaydet(); topluModalKapat(); cizKisiler(); bildir('🏷️ '+n+' kişi'+(ekle?'ye "':'den "')+ad+'" '+(ekle?(topluTekEtiket?'verildi (diğer etiketleri kaldırıldı)':'eklendi'):'kaldırıldı')+' • seçim temizlendi',4000);
 }
 function topluYeniEtiket(){
   const ad=document.getElementById('topluYeniEtiket').value.trim(); if(!ad) return;
@@ -485,13 +491,25 @@ function topluYeniEtiket(){
   const e={id:'e'+Date.now().toString(36), ad, renk:RENKLER[veri.ayar.etiketler.length%RENKLER.length]};
   veri.ayar.etiketler.push(e); topluEtiketUygula(e.id,true);
 }
+function topluEtiketTemizle(){
+  if(!confirm(topluSecili.size+' kişinin TÜM etiketleri kaldırılsın mı?')) return;
+  let n=0; veri.kisiler.forEach(k=>{ if(topluSecili.has(k.id) && (k.etiketler||[]).length){ k.etiketler=[]; n++; } });
+  topluSecili.clear(); kaydet(); cizKisiler(); bildir('🧹 '+n+' kişinin etiketleri kaldırıldı');
+}
+function tumEtiketleriSifirla(){
+  const n=veri.kisiler.filter(k=>(k.etiketler||[]).length).length;
+  if(!n){ bildir('Etiketli kişi yok'); return; }
+  if(!confirm(n+' kişinin üzerindeki TÜM etiketler kaldırılacak.\nEtiketlerin kendisi (adları, renkleri) silinmez.\n\nDevam edilsin mi?')) return;
+  veri.kisiler.forEach(k=>{ if((k.etiketler||[]).length) k.etiketler=[]; });
+  kaydet(); cizEtiketAyar(); bildir('🧹 '+n+' kişinin etiketleri kaldırıldı');
+}
 function topluSiklikAc(){
   topluModalAc('⏱ Arama sıklığı', topluSecili.size+' kişinin sıklığı değişecek.',
     SECENEKLER.map(i=>`<button class="b-acik" style="width:100%;text-align:left" onclick="topluSiklikUygula(${i})">${yildizYaz(i)}</button>`).join(''));
 }
 function topluSiklikUygula(seviye){
   let n=0; veri.kisiler.forEach(k=>{ if(topluSecili.has(k.id) && k.yildiz!==seviye){ k.yildiz=seviye; n++; } });
-  kaydet(); topluModalKapat(); cizKisiler(); cizBugun(); bildir('⏱ '+n+' kişi: '+yildizYaz(seviye));
+  topluSecili.clear(); kaydet(); topluModalKapat(); cizKisiler(); cizBugun(); bildir('⏱ '+n+' kişi: '+yildizYaz(seviye)+' • seçim temizlendi',4000);
 }
 
 // Uygulama içi takvim: aylık görünüm + seçili günün listesi
