@@ -649,20 +649,22 @@ function kodlamaBul(b){
   return 'utf-8';
 }
 function kisileriEkle(yeni,seviye){
-    const mevcutTel=new Set(veri.kisiler.map(k=>(k.tel||'').replace(/\D/g,'').slice(-10)).filter(Boolean));
-    let eklenen=0, tekrar=0, numarasiz=0;
+    const telKisi=new Map(); veri.kisiler.forEach(k=>{ const t=(k.tel||'').replace(/\D/g,'').slice(-10); if(t && !telKisi.has(t)) telKisi.set(t,k); });
+    const mevcutTel=new Set(telKisi.keys());
+    let eklenen=0, tekrar=0, numarasiz=0, dogumlu=0, dogumTamam=0;
     yeni.forEach(y=>{
       const t=(y.tel||'').replace(/\D/g,'').slice(-10);
       if(!t){ numarasiz++; return; }
-      if(mevcutTel.has(t)){ tekrar++; return; }
+      if(mevcutTel.has(t)){ tekrar++; const m=telKisi.get(t); if(m && !m.dogum && y.dogum){ m.dogum=y.dogum; dogumTamam++; } return; }
       mevcutTel.add(t);
-      veri.kisiler.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), ad:y.ad, tel:y.tel, not:'', yildiz:seviye, sonArama:yayilmisTarih(seviye), ilkTahmin:true});
-      eklenen++;
+      veri.kisiler.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), ad:y.ad, tel:y.tel, not:'', yildiz:seviye, sonArama:yayilmisTarih(seviye), ilkTahmin:true, ...(y.dogum?{dogum:y.dogum}:{})});
+      eklenen++; if(y.dogum) dogumlu++;
     });
     kaydet(); cizBugun(); bildir('',1);
     alert('✅ '+eklenen+' kişi eklendi.'
       +(tekrar?'\n• '+tekrar+' kişi zaten kayıtlıydı (atlandı)':'')
       +(numarasiz?'\n• '+numarasiz+' kişinin telefon numarası yoktu (atlandı)':'')
+      +(dogumlu||dogumTamam?'\n🎂 '+(dogumlu+dogumTamam)+' kişinin doğum günü eklendi'+(dogumTamam?' ('+dogumTamam+' tanesi zaten kayıtlı kişilere)':''):'')
       +'\n\nGünlük arama sayısı: yaklaşık '+gunlukKota()+' kişi.\nÖnemli kişilerin sıklığını Kişiler sekmesinden değiştirebilirsin.');
 }
 // Android Chrome: dosya olmadan doğrudan telefon rehberinden kişi seçme
@@ -701,11 +703,23 @@ async function metinOku(f,kod){
   if((!kod||kod==='utf-8') && t.includes('\uFFFD')){ try{ t=new TextDecoder('windows-1254').decode(buf); }catch(e){} }
   return t.replace(/^\uFEFF/,'');
 }
+// Rehberdeki doğum tarihini YYYY-AA-GG yapar. Yılsız tarihlerde (--0512) 1904 kullanılır (29 Şubat için artık yıl).
+function dogumCoz(d){
+  d=(d||'').trim().replace(/^date:/i,''); let y,m,g,x;
+  if((x=d.match(/^(\d{4})-?(\d{2})-?(\d{2})/))) [ ,y,m,g]=x;
+  else if((x=d.match(/^--(\d{2})-?(\d{2})/))) { y='1904'; [ , m,g]=x; }
+  else if((x=d.match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})$/))) { g=x[1]; m=x[2]; y=x[3]; }
+  else return null;
+  m=String(m).padStart(2,'0'); g=String(g).padStart(2,'0');
+  if(+m<1||+m>12||+g<1||+g>31) return null;
+  if(y==='1604') y='1904'; // bazı Android/iPhone dosyaları yılsız tarihi 1604 yazar
+  return y+'-'+m+'-'+g;
+}
 function vcfOku(metin){
   const sonuc=[];
   metin=metin.replace(/^﻿/,'').replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,''); // katlanmış satırları birleştir
   metin.split(/BEGIN:VCARD/i).slice(1).forEach(kart=>{
-    const satirlar=kart.split('\n'); let fn='',n='',org='',tel='',cep='';
+    const satirlar=kart.split('\n'); let fn='',n='',org='',tel='',cep='',dogum=null;
     for(let i=0;i<satirlar.length;i++){
       let s=satirlar[i]; const ik=s.indexOf(':'); if(ik<0) continue;
       const anahtar=s.slice(0,ik).toUpperCase();
@@ -716,10 +730,11 @@ function vcfOku(metin){
       if(ozellik==='FN' && !fn) fn=qpCoz(d,anahtar);
       else if(ozellik==='N' && !n){ const p=qpCoz(d,anahtar).split(';'); n=[p[1],p[2],p[0]].filter(x=>x&&x.trim()).join(' '); }
       else if(ozellik==='ORG' && !org) org=qpCoz(d,anahtar).split(';')[0];
+      else if(ozellik==='BDAY' && !dogum) dogum=dogumCoz(d);
       else if(ozellik==='TEL'){ const t=d.replace(/^tel:/i,''); if(!tel) tel=t; if(!cep && /CELL|MOBILE|IPHONE/.test(anahtar)) cep=t; }
     }
     const ad=(fn||n||org).replace(/\\,/g,',').replace(/\\;/g,';').trim() || cep || tel;
-    if(ad) sonuc.push({ad, tel:cep||tel});
+    if(ad) sonuc.push({ad, tel:cep||tel, dogum});
   });
   return sonuc;
 }
@@ -734,6 +749,7 @@ function csvOku(metin){
   const bas=bol(satirlar[0]).map(s=>s.toLowerCase());
   let iAd=bas.findIndex(h=>/^(name|ad|isim|ad soyad|adı|first name|given name)$/.test(h));
   if(iAd<0) iAd=bas.findIndex(h=>/^(name|ad|isim|first name|given name)/.test(h));
+  const iDog=bas.findIndex(h=>/^(birthday|doğum|dogum)/.test(h));
   let iSoy=bas.findIndex(h=>/^(last name|family name|soyad|soyadı)/.test(h));
   // Google Kişiler CSV: "Phone 1 - Value" sütununu tercih et
   let iTel=bas.findIndex(h=>/(phone|telefon).*(value|değer)/.test(h));
@@ -745,7 +761,7 @@ function csvOku(metin){
     const c=bol(s);
     const tel=(c[iTel]||'').split(':::')[0].trim(); // Google birden çok numarayı ::: ile ayırır
     const ad=[c[iAd],iSoy>=0?c[iSoy]:''].filter(Boolean).join(' ').trim() || tel;
-    return {ad, tel};
+    return {ad, tel, dogum: iDog>=0 ? dogumCoz(c[iDog]) : null};
   }).filter(y=>y.ad);
 }
 
@@ -1168,7 +1184,10 @@ function sablonDoldur(m,k){ return m.replace(/\{ad\}/g,(k.ad||'').split(' ')[0])
 function waAc(id){
   waKisi=bul(id);
   document.getElementById('waBaslik').textContent=waKisi.ad+' — WhatsApp mesajı';
-  document.getElementById('waListe').innerHTML = sablonlar().map((m,i)=>`<div class="gecmis" style="cursor:pointer" onclick="waGonder(${i})">${guvenli(sablonDoldur(m,waKisi))}</div>`).join('')
+  const dg=dogumMu(waKisi,bugunStr()), dgMi=m=>/doğ(dun|um)|🎂/i.test(m);
+  const sira=sablonlar().map((m,i)=>({m,i})).sort((a,b)=> dg ? (dgMi(b.m)-dgMi(a.m)) : 0);
+  document.getElementById('waListe').innerHTML = (dg?'<div class="alt" style="color:#db2777;font-weight:700;margin-top:8px">🎂 Bugün doğum günü! Kutlama mesajı en üstte.</div>':'')
+    + sira.map(({m,i})=>`<div class="gecmis" style="cursor:pointer${dg&&dgMi(m)?';border:2px solid #db2777;background:#fdf2f8;font-weight:600':''}" onclick="waGonder(${i})">${guvenli(sablonDoldur(m,waKisi))}</div>`).join('')
     + `<div class="gecmis" style="cursor:pointer;color:var(--gri)" onclick="waGonder(-1)">✏️ Boş mesaj (kendim yazacağım)</div>`;
   cizWaUygSec();
   document.getElementById('waModal').classList.add('acik');
@@ -1199,7 +1218,8 @@ function waGonder(i){
   document.getElementById('waModal').classList.remove('acik'); waKisi=null;
   kaydet();
 }
-function waButon(k,kucuk){ return k.tel ? `<button class="b-acik" style="${kucuk?'padding:6px 10px':''}" onclick="event.stopPropagation();waAc('${k.id}')">💬</button>` : ''; }
+function waButon(k,kucuk){ if(!k.tel) return ''; const dg=dogumMu(k,bugunStr());
+  return `<button class="b-acik" style="${kucuk?'padding:6px 10px;':''}${dg?'background:#fce7f3;color:#be185d;font-weight:700':''}" onclick="event.stopPropagation();waAc('${k.id}')">${dg?'🎂 Kutla':'💬'}</button>`; }
 // Ayarlar: şablon yönetimi
 function cizSablonAyar(){
   const wa=document.getElementById('waUygAyar'); if(wa) wa.value=waUygulama();
