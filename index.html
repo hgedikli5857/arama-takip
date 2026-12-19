@@ -79,6 +79,9 @@
   .etiket.secim{font-size:13px;padding:5px 10px;cursor:pointer}
   #etiketFiltre,#fEtiket{display:flex;flex-wrap:wrap;gap:6px}
   .gecmis{padding:8px 10px;border-radius:8px;background:#f8fafc;margin-top:6px;font-size:13px}
+  .yol-grup{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:14px 4px 6px;font-size:14px}
+  .yol-grup b{font-size:15px}
+  .leaflet-popup-content{font-size:13px;line-height:1.4}
   #bildirim{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:var(--yazi);color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;z-index:20;display:none;max-width:90%}
 </style>
 </head>
@@ -126,6 +129,29 @@
   <!-- TAKVİM -->
   <section id="s-takvim" class="gizli">
     <div id="takvimListe"></div>
+  </section>
+
+  <!-- YOL ÜSTÜ: rotanın yakınındaki kişiler -->
+  <section id="s-yol" class="gizli">
+    <div class="kart">
+      <b>🧭 Yol üstündeki tanıdıklar</b>
+      <p class="alt">Nereden nereye gideceğini seç. Yolun yakınındaki kişileri yol sırasıyla gösteririm.</p>
+      <label>Nereden</label>
+      <div class="satir"><select id="yBasIl" onchange="yolIlDegisti('Bas')"></select><select id="yBasIlce"></select></div>
+      <button class="b-gri" style="margin-top:6px;padding:6px 10px;font-size:13px" onclick="yolKonumum()">📍 Bulunduğum yer</button>
+      <label>Nereye</label>
+      <div class="satir"><select id="yBitIl" onchange="yolIlDegisti('Bit')"></select><select id="yBitIlce"></select></div>
+      <button class="b-gri" style="margin-top:6px;padding:6px 10px;font-size:13px" onclick="yolTersCevir()">⇅ Yönü değiştir</button>
+      <label>Yola en fazla ne kadar uzakta olsunlar?</label>
+      <select id="yMesafe"><option value="5">5 km</option><option value="10">10 km</option><option value="15" selected>15 km</option><option value="25">25 km</option><option value="40">40 km</option><option value="60">60 km</option></select>
+      <label>Sadece şu etiket (isteğe bağlı)</label>
+      <select id="yEtiket"></select>
+      <button class="b-ana tam" style="margin-top:12px" onclick="yolBul()">🔍 Yol üstündekileri bul</button>
+    </div>
+    <div id="yUyari"></div>
+    <div id="yHarita" class="gizli" style="height:320px;border-radius:12px;margin-bottom:10px;z-index:0"></div>
+    <div id="yOzet"></div>
+    <div id="yListe"></div>
   </section>
 
   <!-- AYARLAR -->
@@ -221,6 +247,7 @@
   <button id="n-bugun" class="aktif" onclick="sayfa('bugun')"><span>📋</span>Bugün</button>
   <button id="n-kisiler" onclick="sayfa('kisiler')"><span>👥</span>Kişiler</button>
   <button id="n-takvim" onclick="sayfa('takvim')"><span>📅</span>Takvim</button>
+  <button id="n-yol" onclick="sayfa('yol')"><span>🧭</span>Yol Üstü</button>
   <button id="n-ayarlar" onclick="sayfa('ayarlar')"><span>⚙️</span>Ayarlar</button>
 </nav>
 
@@ -294,6 +321,8 @@
     <b id="formBaslik">Yeni kişi</b>
     <label>Ad soyad</label><input id="fAd">
     <label>Telefon</label><input id="fTel" type="tel">
+    <label>Şehir / ilçe (Yol Üstü için, isteğe bağlı)</label>
+    <div class="satir"><select id="fIl" onchange="ilceDoldur('fIlce',this.value,'')"></select><select id="fIlce"></select></div>
     <label>Ne sıklıkla aranacak?</label><select id="fYildiz" onchange="secYildiz=parseInt(this.value);secElle=true;yildizCiz()"></select>
     <div class="alt" id="fSiklik"></div>
     <label>Son aradığım tarih (bilmiyorsan boş bırak)</label><input id="fSon" type="date" onchange="yildizCiz()">
@@ -312,6 +341,7 @@
   </div>
 </div>
 
+<script src="ilceler.js"></script>
 <script>
 /* ================== GOOGLE AYARI ==================
    Google Cloud'da oluşturduğun Client ID'yi buraya bir kez yapıştır. Kullanıcı bunu hiç görmez. */
@@ -456,13 +486,13 @@ function cizBugun(){
 function cizKisiler(){
   const q = document.getElementById('ara').value.toLocaleLowerCase('tr');
   cizEtiketFiltre();
-  const l = veri.kisiler.filter(k=>(k.ad.toLocaleLowerCase('tr').includes(q) || (k.tel||'').includes(q)) && (!filtreEtiket || (filtreEtiket==='__takipsiz' ? !takipte(k) : (k.etiketler||[]).includes(filtreEtiket))))
+  const l = veri.kisiler.filter(k=>(k.ad.toLocaleLowerCase('tr').includes(q) || (k.tel||'').includes(q) || (q.length>2 && konumMetni(k).toLocaleLowerCase('tr').includes(q))) && (!filtreEtiket || (filtreEtiket==='__takipsiz' ? !takipte(k) : filtreEtiket==='__konumsuz' ? !k.il : (k.etiketler||[]).includes(filtreEtiket))))
     .sort((a,b)=>b.yildiz-a.yildiz || a.ad.localeCompare(b.ad,'tr'));
   const gosterilen=l.slice(0,kisiLimit);
   sonFiltre=l; cizTopluBar();
   document.getElementById('kisiListe').innerHTML = (l.length ? gosterilen.map(k=>`
     <div class="kart${topluMod&&topluSecili.has(k.id)?' secili':''}" onclick="${topluMod?`topluDegistir('${k.id}')`:`kisiFormu('${k.id}')`}"><div class="kisi"><div style="display:flex;align-items:flex-start">${topluMod?'<span class="kutu-sec">✓</span>':''}<div><b>${guvenli(k.ad)}</b>
-    <div class="alt">${guvenli(k.tel||'')}${takipte(k)||k.planli?' • sıradaki: '+tarihYaz(siradaki(k)):''}${k.planli?' 📅':''}</div>${etiketChip(k)}</div></div>
+    <div class="alt">${guvenli(k.tel||'')}${takipte(k)||k.planli?' • sıradaki: '+tarihYaz(siradaki(k)):''}${k.planli?' 📅':''}</div>${k.il?`<div class="alt">📍 ${guvenli(konumMetni(k))}</div>`:''}${etiketChip(k)}</div></div>
     <span class="yildiz">${kisiSiklikYaz(k)}</span></div></div>`).join('')
     : '<div class="kart bos">Kişi bulunamadı</div>')
     + (l.length>kisiLimit ? `<button class="b-acik tam" onclick="kisiLimit+=100;cizKisiler()">Daha fazla göster (${l.length-kisiLimit} kişi daha)</button>` : '');
@@ -484,6 +514,7 @@ function cizTopluBar(){
       <button class="b-ana"${d} onclick="topluEtiketAc(true)">🏷️ Etiket ekle</button>
       <button class="b-gri"${d} onclick="topluEtiketAc(false)">Etiket kaldır</button>
       <button class="b-gri"${d} onclick="topluSiklikAc()">⏱ Sıklık</button>
+      <button class="b-gri"${d} onclick="topluKonumAc()">📍 Şehir</button>
       <button class="b-gri"${d} onclick="topluEtiketTemizle()">🧹 Etiketleri temizle</button>
     </div>
     <div class="alt" style="margin-top:6px">İpucu: aramaya <b>!</b> yazınca adında ! olanlar listelenir, sonra "Tümünü seç".</div></div>`;
@@ -625,11 +656,11 @@ function ayarKaydet(){
 }
 
 function sayfa(ad){
-  ['bugun','kisiler','takvim','ayarlar'].forEach(s=>{
+  ['bugun','kisiler','takvim','yol','ayarlar'].forEach(s=>{
     document.getElementById('s-'+s).classList.toggle('gizli', s!==ad);
     document.getElementById('n-'+s).classList.toggle('aktif', s===ad);
   });
-  if(ad==='bugun') cizBugun(); if(ad==='kisiler') cizKisiler(); if(ad==='ayarlar') cizAyarlar(); if(ad==='takvim') cizTakvim();
+  if(ad==='bugun') cizBugun(); if(ad==='kisiler') cizKisiler(); if(ad==='ayarlar') cizAyarlar(); if(ad==='takvim') cizTakvim(); if(ad==='yol') cizYol();
   window.scrollTo(0,0);
 }
 
@@ -672,6 +703,7 @@ function kisiFormu(id){
   document.getElementById('fTel').value = duzenlenen?.tel||'';
   document.getElementById('fNot').value = duzenlenen?.not||'';
   document.getElementById('fDogum').value = duzenlenen?.dogum||'';
+  ilDoldur('fIl', duzenlenen?.il||'', '— Şehir —'); ilceDoldur('fIlce', duzenlenen?.il||'', duzenlenen?.ilce||'');
   cizFormGecmis(duzenlenen);
   document.getElementById('fSon').value = duzenlenen && !duzenlenen.ilkTahmin ? duzenlenen.sonArama : '';
   document.getElementById('fPlan').value = duzenlenen?.planli || '';
@@ -700,6 +732,7 @@ function kisiKaydet(){
   const k = duzenlenen || {id:Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
   const yildizDegisti = duzenlenen && duzenlenen.yildiz!==secYildiz;
   k.ad=ad; k.tel=document.getElementById('fTel').value.trim(); k.not=document.getElementById('fNot').value.trim(); k.yildiz=secYildiz; if(secElle) k.yildizElle=true; else delete k.yildizElle; k.etiketler=[...secEtiketler]; k.dogum=document.getElementById('fDogum').value||null;
+  konumYaz(k, document.getElementById('fIl').value, document.getElementById('fIlce').value);
   k.etkinlik = secEtkinlik.some(Boolean) ? Array.from({length:ETKINLIK_SAYI},(_,i)=>secEtkinlik[i]||'') : undefined; if(!k.etkinlik) delete k.etkinlik;
   if(son){ k.sonArama=son; k.ilkTahmin=false; }
   else if(!duzenlenen || (yildizDegisti && k.ilkTahmin)){ k.sonArama=yayilmisTarih(secYildiz); k.ilkTahmin=true; }
@@ -756,9 +789,10 @@ function kisileriEkle(yeni,seviye){
     yeni.forEach(y=>{
       const t=(y.tel||'').replace(/\D/g,'').slice(-10);
       if(!t){ numarasiz++; return; }
-      if(mevcutTel.has(t)){ tekrar++; const m=telKisi.get(t); if(m && !m.dogum && y.dogum){ m.dogum=y.dogum; dogumTamam++; } return; }
+      if(mevcutTel.has(t)){ tekrar++; const m=telKisi.get(t); if(m && !m.dogum && y.dogum){ m.dogum=y.dogum; dogumTamam++; } if(m && !m.il && y.konum) konumYaz(m,y.konum.il,y.konum.ilce); return; }
       mevcutTel.add(t);
-      veri.kisiler.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), ad:y.ad, tel:y.tel, not:'', yildiz:seviye, sonArama:yayilmisTarih(seviye), ilkTahmin:true, ...(y.dogum?{dogum:y.dogum}:{})});
+      const nk={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), ad:y.ad, tel:y.tel, not:'', yildiz:seviye, sonArama:yayilmisTarih(seviye), ilkTahmin:true, ...(y.dogum?{dogum:y.dogum}:{})};
+      if(y.konum) konumYaz(nk,y.konum.il,y.konum.ilce); veri.kisiler.push(nk);
       eklenen++; if(y.dogum) dogumlu++;
     });
     kaydet(); cizBugun(); bildir('',1);
@@ -820,7 +854,7 @@ function vcfOku(metin){
   const sonuc=[];
   metin=metin.replace(/^﻿/,'').replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,''); // katlanmış satırları birleştir
   metin.split(/BEGIN:VCARD/i).slice(1).forEach(kart=>{
-    const satirlar=kart.split('\n'); let fn='',n='',org='',tel='',cep='',dogum=null;
+    const satirlar=kart.split('\n'); let fn='',n='',org='',tel='',cep='',dogum=null,konum=null;
     for(let i=0;i<satirlar.length;i++){
       let s=satirlar[i]; const ik=s.indexOf(':'); if(ik<0) continue;
       const anahtar=s.slice(0,ik).toUpperCase();
@@ -832,10 +866,11 @@ function vcfOku(metin){
       else if(ozellik==='N' && !n){ const p=qpCoz(d,anahtar).split(';'); n=[p[1],p[2],p[0]].filter(x=>x&&x.trim()).join(' '); }
       else if(ozellik==='ORG' && !org) org=qpCoz(d,anahtar).split(';')[0];
       else if(ozellik==='BDAY' && !dogum) dogum=dogumCoz(d);
+      else if(ozellik==='ADR' && !konum){ const p=qpCoz(d,anahtar).split(';'); konum=konumTahmin([p[4],p[3]]); } // ;;sokak;ilçe;il;posta;ülke
       else if(ozellik==='TEL'){ const t=d.replace(/^tel:/i,''); if(!tel) tel=t; if(!cep && /CELL|MOBILE|IPHONE/.test(anahtar)) cep=t; }
     }
     const ad=(fn||n||org).replace(/\\,/g,',').replace(/\\;/g,';').trim() || cep || tel;
-    if(ad) sonuc.push({ad, tel:cep||tel, dogum});
+    if(ad) sonuc.push({ad, tel:cep||tel, dogum, konum});
   });
   return sonuc;
 }
@@ -856,13 +891,17 @@ function csvOku(metin){
   let iTel=bas.findIndex(h=>/(phone|telefon).*(value|değer)/.test(h));
   if(iTel<0) iTel=bas.findIndex(h=>/(mobile|cep|gsm)/.test(h));
   if(iTel<0) iTel=bas.findIndex(h=>/(phone|tel)/.test(h));
+  // Şehir sütunları: "İl"/"Şehir", "İlçe" ya da Google CSV'deki "Address 1 - Region/City"
+  const basT=bas.map(h=>h.replace(/\u0307/g,'')); // "İl" küçük harfe çevrilince araya nokta işareti girer: onu at
+  const iIl=basT.findIndex(h=>/^(il|şehir|sehir|province)$|address 1 - region/.test(h)), iIlce=basT.findIndex(h=>/^(ilçe|ilce|district)$|address 1 - city/.test(h));
   const basliksiz = iAd<0 && iTel<0;
   if(basliksiz){ iAd=0; iTel=1; }
   return satirlar.slice(basliksiz?0:1).map(s=>{
     const c=bol(s);
     const tel=(c[iTel]||'').split(':::')[0].trim(); // Google birden çok numarayı ::: ile ayırır
     const ad=[c[iAd],iSoy>=0?c[iSoy]:''].filter(Boolean).join(' ').trim() || tel;
-    return {ad, tel, dogum: iDog>=0 ? dogumCoz(c[iDog]) : null};
+    const konum=(iIl>=0||iIlce>=0) ? konumTahmin([iIl>=0?c[iIl]:'', iIlce>=0?c[iIlce]:'']) : null;
+    return {ad, tel, dogum: iDog>=0 ? dogumCoz(c[iDog]) : null, konum};
   }).filter(y=>y.ad);
 }
 
@@ -1122,12 +1161,13 @@ function googleKisiCoz(p){
   const b=((p.birthdays||[]).find(x=>x.date)||{}).date; let dogum=null;
   if(b && b.month && b.day) dogum=(b.year||1904)+'-'+String(b.month).padStart(2,'0')+'-'+String(b.day).padStart(2,'0');
   const zaman=Math.max(0,...((p.metadata&&p.metadata.sources)||[]).map(x=>Date.parse(x.updateTime)||0));
-  return {gid:p.resourceName, ad:ad.trim(), tel:tel.trim(), dogum, zaman};
+  const adr=(p.addresses||[])[0]; const konum=adr ? adresCoz(adr) : null;
+  return {gid:p.resourceName, ad:ad.trim(), tel:tel.trim(), dogum, zaman, konum};
 }
 async function googleKisileriOku(){
   const l=[]; let sayfa='';
   do{
-    const r=await driveIstek('https://people.googleapis.com/v1/people/me/connections?personFields=names,phoneNumbers,birthdays,metadata&pageSize=1000&sortOrder=FIRST_NAME_ASCENDING'+(sayfa?'&pageToken='+encodeURIComponent(sayfa):''));
+    const r=await driveIstek('https://people.googleapis.com/v1/people/me/connections?personFields=names,phoneNumbers,birthdays,addresses,metadata&pageSize=1000&sortOrder=FIRST_NAME_ASCENDING'+(sayfa?'&pageToken='+encodeURIComponent(sayfa):''));
     const j=await r.json(); (j.connections||[]).forEach(p=>l.push(googleKisiCoz(p))); sayfa=j.nextPageToken||'';
   }while(sayfa);
   return l;
@@ -1158,11 +1198,13 @@ async function googleKisilerEsitle(elle){
         if(g.ad && k.ad!==g.ad){ k.ad=g.ad; d=true; }
         if(g.tel && telAnahtar(k.tel)!==t){ k.tel=g.tel; d=true; }
         if(g.dogum && !k.dogum){ k.dogum=g.dogum; d=true; }
+        if(g.konum && !k.il){ konumYaz(k, g.konum.il, g.konum.ilce); d=true; } // uygulamada elle girilen şehir rehberle ezilmez
         if(k.rehberdeYok){ delete k.rehberdeYok; geriGeldi++; d=true; }
         if(d) guncel++;
       } else if(t){
         if(telMap.has(t)) return; // aynı numara zaten var (başka bir Google kaydına bağlı)
         const nk={id:yeniId(), gid:g.gid, ad:g.ad||g.tel, tel:g.tel, etiketler:[], not:'', yildiz:seviye, sonArama:yayilmisTarih(seviye), ilkTahmin:true, ...(g.dogum?{dogum:g.dogum}:{})};
+        if(g.konum) konumYaz(nk, g.konum.il, g.konum.ilce);
         veri.kisiler.push(nk); telMap.set(t,nk); gorulen.add(nk.id); yeni++;
       }
     });
@@ -1355,7 +1397,9 @@ function cizEtiketFiltre(){
   const tumu=`<span class="etiket secim" onclick="filtreSec(null)" style="${!filtreEtiket?'background:var(--ana);color:#fff;border-color:var(--ana)':'color:var(--gri);border-color:#cbd5e1'}">Tümü (${veri.kisiler.length})</span>`;
   const tsay=veri.kisiler.filter(k=>!takipte(k)).length;
   const takipsizChip = tsay ? `<span class="etiket secim" onclick="filtreSec('__takipsiz')" style="${filtreEtiket==='__takipsiz'?'background:#64748b;color:#fff;border-color:#64748b':'color:#64748b;border-color:#94a3b8'}">🚫 Takip edilmeyen (${tsay})</span>` : '';
-  document.getElementById('etiketFiltre').innerHTML = tumu + takipsizChip + etiketler().map(e=>{
+  const ksay=veri.kisiler.filter(k=>!k.il).length;
+  const konumsuzChip = ksay ? `<span class="etiket secim" onclick="filtreSec('__konumsuz')" style="${filtreEtiket==='__konumsuz'?'background:#0891b2;color:#fff;border-color:#0891b2':'color:#0891b2;border-color:#67e8f9'}">📍 Şehri girilmemiş (${ksay})</span>` : '';
+  document.getElementById('etiketFiltre').innerHTML = tumu + takipsizChip + konumsuzChip + etiketler().map(e=>{
     const on=filtreEtiket===e.id;
     return `<span class="etiket secim" onclick="filtreSec('${e.id}')" style="${on?`background:${e.renk};color:#fff;border-color:${e.renk}`:`color:${e.renk};border-color:${e.renk}88`}">${guvenli(e.ad)} (${say(e.id)})</span>`;
   }).join('');
@@ -1514,6 +1558,169 @@ function acikSayfayiYenile(){
   if(gor('s-takvim')) cizTakvim(); else if(gor('s-kisiler')) cizKisiler(); else cizBugun();
 }
 function etiketButon(k,kucuk){ return `<button class="b-gri" style="${kucuk?'padding:6px 10px':''}" onclick="event.stopPropagation();hizliEtiketAc('${k.id}')">🏷️</button>`; }
+/* ================== YOL ÜSTÜ ==================
+   Kişilerin il/ilçesine göre, seçilen rotanın yakınındakileri yol sırasıyla gösterir.
+   Konumlar ilçe merkezidir (ilceler.js). Yol çizgisi OSRM'den alınır: ona yalnızca başlangıç ve
+   varış ilçesinin koordinatı gider, hiçbir kişi bilgisi gitmez. Harita: OpenStreetMap + Leaflet. */
+const YOL_ANAHTAR='aramaTakip_yol';
+const ROTA_SUNUCU='https://router.project-osrm.org/route/v1/driving/';
+function trKucuk(s){ return String(s||'').toLocaleLowerCase('tr').replace(/[âàá]/g,'a').replace(/[îì]/g,'i').replace(/[ûù]/g,'u').replace(/\s+/g,' ').trim(); }
+const IL_ADLARI=Object.keys(ILCE_VERI).sort((a,b)=>a.localeCompare(b,'tr'));
+const IL_ESLES=new Map(IL_ADLARI.map(i=>[trKucuk(i),i]));
+[['afyon','Afyonkarahisar'],['maraş','Kahramanmaraş'],['antep','Gaziantep'],['urfa','Şanlıurfa'],['içel','Mersin'],['elazig','Elazığ']].forEach(([a,b])=>{ if(ILCE_VERI[b]) IL_ESLES.set(a,b); });
+const ILCE_INDEKS=new Map(); IL_ADLARI.forEach(il=>Object.keys(ILCE_VERI[il][2]).forEach(ilce=>{ const t=trKucuk(ilce); if(!ILCE_INDEKS.has(t)) ILCE_INDEKS.set(t,[]); ILCE_INDEKS.get(t).push({il,ilce}); }));
+function ilceBul(il,ad){ const t=trKucuk(ad); if(!t || !ILCE_VERI[il]) return ''; return Object.keys(ILCE_VERI[il][2]).find(x=>trKucuk(x)===t) || ''; }
+// Kişiye il/ilçe yazar; tanınmayan şehir yazılmaz. İlçe boşsa il merkezi kullanılır.
+function konumYaz(k,il,ilce){
+  il = ILCE_VERI[il] ? il : (IL_ESLES.get(trKucuk(il))||'');
+  if(!il){ delete k.il; delete k.ilce; return; }
+  k.il=il; const c=ilceBul(il,ilce); if(c) k.ilce=c; else delete k.ilce;
+}
+function konumMetni(k){ return k.il ? (k.ilce ? k.ilce+', '+k.il : k.il) : ''; }
+function konumKoord(il,ilce){ const v=ILCE_VERI[il]; if(!v) return null; return (ilce && v[2][ilce]) || [v[0],v[1]]; }
+// Rehberdeki adres parçalarından il/ilçe tahmini: "Ereğli/Zonguldak", "01000 Seyhan/Adana" gibi
+function konumTahmin(parcalar){
+  const tok=[]; parcalar.forEach(p=>String(p||'').split(/[\/,\n;]+/).forEach(x=>{ x=trKucuk(x).replace(/\b\d{5}\b/g,'').replace(/\b(türkiye|turkey)\b/g,'').trim(); if(x) tok.push(x); }));
+  let il=''; for(const t of tok){ il=IL_ESLES.get(t)||''; if(il) break; }
+  if(il){ let ilce=''; for(const t of tok){ ilce=ilceBul(il,t); if(ilce) break; } return {il, ilce}; }
+  for(const t of tok){ const m=ILCE_INDEKS.get(t); if(m && m.length===1) return m[0]; } // il yazılmamış ama ilçe adı Türkiye'de tek
+  return null;
+}
+function adresCoz(a){ return konumTahmin([a.region, a.city, a.formattedValue]); }
+function ilDoldur(id,secili,bos){ document.getElementById(id).innerHTML=`<option value="">${bos}</option>`+IL_ADLARI.map(i=>`<option ${i===secili?'selected':''}>${i}</option>`).join(''); }
+function ilceDoldur(id,il,secili){
+  const s=document.getElementById(id), l=ILCE_VERI[il] ? Object.keys(ILCE_VERI[il][2]).sort((a,b)=>a.localeCompare(b,'tr')) : [];
+  s.innerHTML=`<option value="">${il?'İlçe (bilmiyorsan boş)':'— İlçe —'}</option>`+l.map(x=>`<option ${x===secili?'selected':''}>${x}</option>`).join(''); s.disabled=!il;
+}
+// Kişiler → Seç → 📍 Şehir
+function topluKonumAc(){
+  topluModalAc('📍 Şehir / ilçe', topluSecili.size+' kişiye aynı şehir yazılacak.',
+    `<div style="width:100%"><div class="satir"><select id="tIl" onchange="ilceDoldur('tIlce',this.value,'')"></select><select id="tIlce"></select></div>
+    <div class="butonlar"><button class="b-ana" onclick="topluKonumUygula(false)">Uygula</button><button class="b-kirmizi" onclick="topluKonumUygula(true)">Şehri sil</button></div></div>`);
+  ilDoldur('tIl','','— Şehir —'); ilceDoldur('tIlce','','');
+}
+function topluKonumUygula(sil){
+  const il=sil?'':document.getElementById('tIl').value, ilce=sil?'':document.getElementById('tIlce').value;
+  if(!sil && !il){ bildir('Önce şehir seç'); return; }
+  let n=0; veri.kisiler.forEach(k=>{ if(topluSecili.has(k.id)){ konumYaz(k,il,ilce); n++; } });
+  topluSecili.clear(); kaydet(); topluModalKapat(); cizKisiler(); bildir('📍 '+n+' kişi: '+(sil?'şehir silindi':(ilce?ilce+', ':'')+il)+' • seçim temizlendi',4000);
+}
+function kmArasi(a,b){ const r=Math.PI/180, dLa=(b[0]-a[0])*r, dLo=(b[1]-a[1])*r; const h=Math.sin(dLa/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dLo/2)**2; return 12742*Math.asin(Math.sqrt(h)); }
+function yolAyarOku(){ try{ return JSON.parse(localStorage.getItem(YOL_ANAHTAR))||{}; }catch(e){ return {}; } }
+const yv=id=>document.getElementById(id).value;
+function cizYol(){
+  const a=yolAyarOku();
+  if(!document.getElementById('yBasIl').options.length){
+    ilDoldur('yBasIl',a.basIl||'','— Şehir —'); ilceDoldur('yBasIlce',a.basIl||'',a.basIlce||'');
+    ilDoldur('yBitIl',a.bitIl||'','— Şehir —'); ilceDoldur('yBitIlce',a.bitIl||'',a.bitIlce||'');
+    if(a.mesafe) document.getElementById('yMesafe').value=String(a.mesafe);
+  }
+  const es=document.getElementById('yEtiket'), sec=es.options.length ? es.value : (a.etiket||'');
+  es.innerHTML='<option value="">Hepsi</option>'+etiketler().map(e=>`<option value="${e.id}" ${e.id===sec?'selected':''}>${guvenli(e.ad)}</option>`).join('');
+  const toplam=veri.kisiler.length, konumlu=veri.kisiler.filter(k=>k.il).length, git=`sayfa('kisiler');filtreSec('__konumsuz')`;
+  document.getElementById('yUyari').innerHTML = !toplam ? '' : !konumlu
+    ? `<div class="durum uyari">Henüz hiçbir kişinin şehri girilmemiş. Kişi kartından tek tek, ya da <b>Kişiler → ☑️ Seç → 📍 Şehir</b> ile toplu girebilirsin.<div class="butonlar"><button class="b-ana" onclick="${git}">Şehri girilmemişleri göster</button></div></div>`
+    : konumlu<toplam ? `<div class="durum uyari">${toplam-konumlu} kişinin şehri girilmemiş, onlar aramaya girmez. <a href="#" onclick="${git};return false">Göster</a></div>` : '';
+}
+function yolIlDegisti(n){ ilceDoldur('y'+n+'Ilce', yv('y'+n+'Il'), ''); }
+function yolTersCevir(){
+  const bi=yv('yBasIl'), bc=yv('yBasIlce'), si=yv('yBitIl'), sc=yv('yBitIlce');
+  document.getElementById('yBasIl').value=si; ilceDoldur('yBasIlce',si,sc);
+  document.getElementById('yBitIl').value=bi; ilceDoldur('yBitIlce',bi,bc);
+}
+function enYakinIlce(lat,lon){ let en=null, ed=1e9; IL_ADLARI.forEach(il=>Object.entries(ILCE_VERI[il][2]).forEach(([ilce,c])=>{ const d=kmArasi([lat,lon],c); if(d<ed){ ed=d; en={il,ilce}; } })); return en; }
+function yolKonumum(){
+  if(!navigator.geolocation){ bildir('Bu cihaz konum vermiyor'); return; }
+  bildir('📍 Konum alınıyor...',10000);
+  navigator.geolocation.getCurrentPosition(p=>{
+    const e=enYakinIlce(p.coords.latitude,p.coords.longitude);
+    document.getElementById('yBasIl').value=e.il; ilceDoldur('yBasIlce',e.il,e.ilce); bildir('📍 '+e.ilce+', '+e.il);
+  }, ()=>bildir('Konum alınamadı (izin verilmemiş olabilir)',4000), {enableHighAccuracy:false, timeout:15000, maximumAge:600000});
+}
+// Yol çizgisi: [[enlem,boylam],...]. Servise ulaşılamazsa kuş uçuşu düz hat.
+async function rotaGetir(a,b){
+  if(kmArasi(a,b)<1) return {nokta:[a], km:0, dk:0, kus:false};
+  try{
+    const ctrl=new AbortController(), t=setTimeout(()=>ctrl.abort(),15000);
+    const r=await fetch(ROTA_SUNUCU+a[1]+','+a[0]+';'+b[1]+','+b[0]+'?overview=full&geometries=geojson',{signal:ctrl.signal}); clearTimeout(t);
+    const j=await r.json(); if(j.code!=='Ok' || !(j.routes||[]).length) throw new Error(j.code||'rota yok');
+    const ro=j.routes[0]; return {nokta:ro.geometry.coordinates.map(c=>[c[1],c[0]]), km:ro.distance/1000, dk:ro.duration/60, kus:false};
+  }catch(e){
+    const n=Math.max(2,Math.ceil(kmArasi(a,b)/5)), l=[]; for(let i=0;i<=n;i++) l.push([a[0]+(b[0]-a[0])*i/n, a[1]+(b[1]-a[1])*i/n]);
+    return {nokta:l, km:kmArasi(a,b), dk:0, kus:true};
+  }
+}
+// Bir noktanın yola en kısa uzaklığı (km) ve yolun kaçıncı km'sine denk geldiği
+function rotayaUzaklik(p,nokta,kumul){
+  if(nokta.length===1) return {d:kmArasi(p,nokta[0]), km:0};
+  const kx=111.32*Math.cos(p[0]*Math.PI/180), ky=110.57; let en=1e9, enKm=0;
+  for(let i=0;i<nokta.length-1;i++){
+    const ax=(nokta[i][1]-p[1])*kx, ay=(nokta[i][0]-p[0])*ky, dx=(nokta[i+1][1]-nokta[i][1])*kx, dy=(nokta[i+1][0]-nokta[i][0])*ky, L=dx*dx+dy*dy;
+    const t=L ? Math.max(0,Math.min(1,-(ax*dx+ay*dy)/L)) : 0, x=ax+t*dx, y=ay+t*dy, d=Math.sqrt(x*x+y*y);
+    if(d<en){ en=d; enKm=kumul[i]+t*(kumul[i+1]-kumul[i]); }
+  }
+  return {d:en, km:enKm};
+}
+async function yolBul(){
+  const bi=yv('yBasIl'), bc=yv('yBasIlce'), si=yv('yBitIl'), sc=yv('yBitIlce'), mesafe=parseInt(yv('yMesafe'))||15, etk=yv('yEtiket');
+  if(!bi || !si){ bildir('Nereden ve nereye için şehir seç'); return; }
+  try{ localStorage.setItem(YOL_ANAHTAR, JSON.stringify({basIl:bi,basIlce:bc,bitIl:si,bitIlce:sc,mesafe,etiket:etk})); }catch(e){}
+  const a=konumKoord(bi,bc), b=konumKoord(si,sc);
+  document.getElementById('yOzet').innerHTML='<div class="kart bos">🧭 Rota hesaplanıyor...</div>'; document.getElementById('yListe').innerHTML='';
+  const rota=await rotaGetir(a,b);
+  const kumul=[0]; for(let i=1;i<rota.nokta.length;i++) kumul.push(kumul[i-1]+kmArasi(rota.nokta[i-1],rota.nokta[i]));
+  // Aynı ilçedekiler tek grup: her yer için uzaklık bir kez hesaplanır
+  const gruplar=new Map();
+  veri.kisiler.forEach(k=>{ if(!k.il || (etk && !(k.etiketler||[]).includes(etk))) return; const key=k.il+'|'+(k.ilce||''); if(!gruplar.has(key)) gruplar.set(key,{il:k.il, ilce:k.ilce||'', kisiler:[]}); gruplar.get(key).kisiler.push(k); });
+  const sonuc=[];
+  gruplar.forEach(g=>{ g.c=konumKoord(g.il,g.ilce); if(!g.c) return; const u=rotayaUzaklik(g.c,rota.nokta,kumul); if(u.d<=mesafe){ g.d=u.d; g.km=u.km; sonuc.push(g); } });
+  sonuc.sort((x,y)=>x.km-y.km || x.d-y.d);
+  sonuc.forEach(g=>g.kisiler.sort((x,y)=>(y.yildiz||0)-(x.yildiz||0) || x.ad.localeCompare(y.ad,'tr')));
+  yolSonucCiz(rota,sonuc,{bi,bc,si,sc,mesafe});
+  yolHaritaCiz(rota,sonuc,a,b);
+}
+function yolSonucCiz(rota,sonuc,s){
+  const yer=(il,ilce)=>ilce ? ilce+' ('+il+')' : il;
+  const kisiSay=sonuc.reduce((t,g)=>t+g.kisiler.length,0), ayni=rota.km<1;
+  const sure=rota.dk ? ' • yaklaşık '+(rota.dk>=60 ? Math.floor(rota.dk/60)+' sa '+Math.round(rota.dk%60)+' dk' : Math.round(rota.dk)+' dk') : '';
+  document.getElementById('yOzet').innerHTML=`<div class="kart"><b>${guvenli(yer(s.bi,s.bc))} → ${guvenli(yer(s.si,s.sc))}</b>
+    <div class="alt">${ayni?'Aynı yer: en fazla '+s.mesafe+' km çevresindeki kişiler':Math.round(rota.km)+' km'+sure+' • yola en fazla '+s.mesafe+' km'}</div>
+    <div style="margin-top:6px;font-size:15px"><b>${kisiSay}</b> kişi, <b>${sonuc.length}</b> yerde</div>
+    ${rota.kus?'<div class="alt" style="color:#92400e;margin-top:4px">⚠️ Yol bilgisi alınamadı (internet ya da yol servisi). Kuş uçuşu düz hat kullanıldı, sonuçlar yaklaşık.</div>':''}
+    <div class="alt" style="margin-top:4px">Kişilerin konumu ilçe merkezi kabul edilir.</div></div>`;
+  document.getElementById('yListe').innerHTML = !sonuc.length ? '<div class="kart bos">Bu yolun yakınında kimse yok.<br><span class="alt">Mesafeyi artırmayı dene.</span></div>' :
+    sonuc.map(g=>`<div class="yol-grup"><b>📍 ${guvenli(yer(g.il,g.ilce))}</b><span class="alt">${ayni?'':Math.round(g.km)+'. km • '}${g.d<1?'yolun üstünde':'yola '+Math.round(g.d)+' km'} • ${g.kisiler.length} kişi</span></div>`
+      + g.kisiler.map(k=>`<div class="kart"><div class="kisi" style="cursor:pointer" onclick="kisiFormu('${k.id}')"><div><b>${guvenli(k.ad)}</b> <span class="alt">›</span>${etiketChip(k)}<div class="alt">Son arama: ${okunur(k.ilkTahmin?null:k.sonArama)}</div></div></div>
+        <div class="butonlar">${k.tel?`<a class="btn b-acik" href="tel:${guvenli(k.tel.replace(/[^\d+]/g,''))}">📞 Ara</a>`:''}${waButon(k)}</div></div>`).join('')).join('');
+}
+let yolHarita=null, yolKatman=null, leafletYuk=null;
+function leafletYukle(){
+  if(window.L) return Promise.resolve();
+  if(leafletYuk) return leafletYuk;
+  leafletYuk=new Promise((coz,red)=>{
+    const css=document.createElement('link'); css.rel='stylesheet'; css.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(css);
+    const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'; s.onload=()=>coz(); s.onerror=()=>{ leafletYuk=null; red(new Error('Harita yüklenemedi')); }; document.head.appendChild(s);
+  });
+  return leafletYuk;
+}
+async function yolHaritaCiz(rota,sonuc,a,b){
+  const el=document.getElementById('yHarita');
+  try{ await leafletYukle(); }catch(e){ el.classList.add('gizli'); return; } // harita olmasa da liste çalışır
+  el.classList.remove('gizli');
+  if(!yolHarita){ yolHarita=L.map(el); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18, attribution:'© OpenStreetMap'}).addTo(yolHarita); }
+  if(yolKatman) yolKatman.remove();
+  yolKatman=L.layerGroup().addTo(yolHarita);
+  L.polyline(rota.nokta,{color:'#0f766e',weight:5,opacity:.8,dashArray:rota.kus?'8 8':null}).addTo(yolKatman);
+  sonuc.forEach(g=>{
+    L.circleMarker(g.c,{radius:6+Math.min(8,g.kisiler.length*1.5),color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:.9})
+      .bindPopup(`<b>${guvenli(g.ilce?g.ilce+', '+g.il:g.il)}</b><br>`+g.kisiler.slice(0,12).map(k=>guvenli(k.ad)).join('<br>')+(g.kisiler.length>12?'<br>+'+(g.kisiler.length-12)+' kişi daha':''))
+      .addTo(yolKatman);
+  });
+  L.circleMarker(a,{radius:8,color:'#fff',weight:2,fillColor:'#16a34a',fillOpacity:1}).bindTooltip('Başlangıç').addTo(yolKatman);
+  L.circleMarker(b,{radius:8,color:'#fff',weight:2,fillColor:'#dc2626',fillOpacity:1}).bindTooltip('Varış').addTo(yolKatman);
+  setTimeout(()=>{ yolHarita.invalidateSize(); yolHarita.fitBounds(L.latLngBounds(rota.nokta.concat(sonuc.map(g=>g.c))).pad(0.08),{maxZoom:11}); },50);
+}
+
 /* ================== DİĞER ================== */
 function bildir(m,sure){ const b=document.getElementById('bildirim'); b.textContent=m; b.style.display=m?'block':'none'; clearTimeout(b._t); b._t=setTimeout(()=>b.style.display='none',sure||2500); }
 document.getElementById('ara').addEventListener('input',()=>{ kisiLimit=100; cizKisiler(); });

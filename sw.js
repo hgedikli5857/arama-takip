@@ -1,6 +1,6 @@
 // Uygulama dosyalarını önbelleğe alır: internet yokken de açılır.
-const ONBELLEK = 'arama-takip-v1';
-const DOSYALAR = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+const ONBELLEK = 'arama-takip-v2';
+const DOSYALAR = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'ilceler.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(ONBELLEK).then(c => c.addAll(DOSYALAR))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== ONBELLEK).map(x => caches.delete(x))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
