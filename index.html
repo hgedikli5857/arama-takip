@@ -82,6 +82,11 @@
   .yol-grup{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:14px 4px 6px;font-size:14px}
   .yol-grup b{font-size:15px}
   .leaflet-popup-content{font-size:13px;line-height:1.4}
+  .konum-sonuc{background:#fff;border:1px solid #cbd5e1;border-radius:8px;margin-top:4px;max-height:280px;overflow:auto}
+  .konum-sonuc:empty{display:none}
+  .konum-secenek{padding:11px 12px;border-bottom:1px solid #f1f5f9;cursor:pointer;font-size:15px}
+  .konum-secenek:last-child{border-bottom:none}
+  .konum-secenek:active,.konum-secenek.ilk{background:#f0fdfa}
   #bildirim{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:var(--yazi);color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;z-index:20;display:none;max-width:90%}
 </style>
 </head>
@@ -137,9 +142,11 @@
       <b>🧭 Yol üstündeki tanıdıklar</b>
       <p class="alt">Nereden nereye gideceğini seç. Yolun yakınındaki kişileri yol sırasıyla gösteririm.</p>
       <label>Nereden</label>
+      <input id="yBasAra" class="konum-ara" placeholder="🔍 Şehir ya da ilçe yaz (örn: ereğli)" autocomplete="off" oninput="konumAra('yBas')" onkeydown="if(event.key==='Enter'){event.preventDefault();konumSec('yBas',0)}"><div id="yBasAraSonuc" class="konum-sonuc"></div>
       <div class="satir"><select id="yBasIl" onchange="yolIlDegisti('Bas')"></select><select id="yBasIlce"></select></div>
       <button class="b-gri" style="margin-top:6px;padding:6px 10px;font-size:13px" onclick="yolKonumum()">📍 Bulunduğum yer</button>
       <label>Nereye</label>
+      <input id="yBitAra" class="konum-ara" placeholder="🔍 Şehir ya da ilçe yaz (örn: ereğli)" autocomplete="off" oninput="konumAra('yBit')" onkeydown="if(event.key==='Enter'){event.preventDefault();konumSec('yBit',0)}"><div id="yBitAraSonuc" class="konum-sonuc"></div>
       <div class="satir"><select id="yBitIl" onchange="yolIlDegisti('Bit')"></select><select id="yBitIlce"></select></div>
       <button class="b-gri" style="margin-top:6px;padding:6px 10px;font-size:13px" onclick="yolTersCevir()">⇅ Yönü değiştir</button>
       <label>Yola en fazla ne kadar uzakta olsunlar?</label>
@@ -322,6 +329,7 @@
     <label>Ad soyad</label><input id="fAd">
     <label>Telefon</label><input id="fTel" type="tel">
     <label>Şehir / ilçe (Yol Üstü için, isteğe bağlı)</label>
+    <input id="fAra" class="konum-ara" placeholder="🔍 Şehir ya da ilçe yaz (örn: ereğli)" autocomplete="off" oninput="konumAra('f')" onkeydown="if(event.key==='Enter'){event.preventDefault();konumSec('f',0)}"><div id="fAraSonuc" class="konum-sonuc"></div>
     <div class="satir"><select id="fIl" onchange="ilceDoldur('fIlce',this.value,'')"></select><select id="fIlce"></select></div>
     <label>Ne sıklıkla aranacak?</label><select id="fYildiz" onchange="secYildiz=parseInt(this.value);secElle=true;yildizCiz()"></select>
     <div class="alt" id="fSiklik"></div>
@@ -703,7 +711,7 @@ function kisiFormu(id){
   document.getElementById('fTel').value = duzenlenen?.tel||'';
   document.getElementById('fNot').value = duzenlenen?.not||'';
   document.getElementById('fDogum').value = duzenlenen?.dogum||'';
-  ilDoldur('fIl', duzenlenen?.il||'', '— Şehir —'); ilceDoldur('fIlce', duzenlenen?.il||'', duzenlenen?.ilce||'');
+  konumAraTemizle('f'); ilDoldur('fIl', duzenlenen?.il||'', '— Şehir —'); ilceDoldur('fIlce', duzenlenen?.il||'', duzenlenen?.ilce||'');
   cizFormGecmis(duzenlenen);
   document.getElementById('fSon').value = duzenlenen && !duzenlenen.ilkTahmin ? duzenlenen.sonArama : '';
   document.getElementById('fPlan').value = duzenlenen?.planli || '';
@@ -1592,10 +1600,29 @@ function ilceDoldur(id,il,secili){
   const s=document.getElementById(id), l=ILCE_VERI[il] ? Object.keys(ILCE_VERI[il][2]).sort((a,b)=>a.localeCompare(b,'tr')) : [];
   s.innerHTML=`<option value="">${il?'İlçe (bilmiyorsan boş)':'— İlçe —'}</option>`+l.map(x=>`<option ${x===secili?'selected':''}>${x}</option>`).join(''); s.disabled=!il;
 }
+// Şehir/ilçe arama kutusu: yazdıkça eşleşen il ve ilçeleri listeler, dokununca iki seçimi birden doldurur.
+// Türkçe harfsiz yazım da bulunur: "eregli" → Ereğli
+function sade(s){ return trKucuk(s).replace(/ğ/g,'g').replace(/ı/g,'i').replace(/ş/g,'s').replace(/ç/g,'c').replace(/ö/g,'o').replace(/ü/g,'u'); }
+const KONUM_LISTE=[]; IL_ADLARI.forEach(il=>{ KONUM_LISTE.push({il, ilce:'', ad:sade(il), tam:sade(il)}); Object.keys(ILCE_VERI[il][2]).forEach(ilce=>KONUM_LISTE.push({il, ilce, ad:sade(ilce), tam:sade(ilce+' '+il)+' | '+sade(il+' '+ilce)})); });
+let konumBulunan={};
+function konumAra(p){
+  const q=sade(document.getElementById(p+'Ara').value), el=document.getElementById(p+'AraSonuc');
+  if(q.length<2){ el.innerHTML=''; konumBulunan[p]=[]; return; }
+  const l=[]; KONUM_LISTE.forEach(x=>{ const puan = x.ad===q ? 0 : x.ad.startsWith(q) ? 1 : x.tam.includes(q) ? 2 : -1; if(puan>=0) l.push({...x, puan: puan*2+(x.ilce?1:0)}); });
+  l.sort((a,b)=>a.puan-b.puan || (a.ilce||a.il).localeCompare(b.ilce||b.il,'tr') || a.il.localeCompare(b.il,'tr'));
+  konumBulunan[p]=l.slice(0,10);
+  el.innerHTML = konumBulunan[p].map((x,i)=>`<div class="konum-secenek${i===0?' ilk':''}" onclick="konumSec('${p}',${i})">📍 <b>${x.ilce||x.il}</b> <span class="alt">${x.ilce?x.il:'il merkezi'}</span></div>`).join('')
+    || '<div class="alt" style="padding:10px">Bulunamadı</div>';
+}
+function konumSec(p,i){
+  const x=(konumBulunan[p]||[])[i]; if(!x) return;
+  document.getElementById(p+'Il').value=x.il; ilceDoldur(p+'Ilce',x.il,x.ilce); konumAraTemizle(p);
+}
+function konumAraTemizle(p){ const a=document.getElementById(p+'Ara'); if(a) a.value=''; const s=document.getElementById(p+'AraSonuc'); if(s) s.innerHTML=''; konumBulunan[p]=[]; }
 // Kişiler → Seç → 📍 Şehir
 function topluKonumAc(){
   topluModalAc('📍 Şehir / ilçe', topluSecili.size+' kişiye aynı şehir yazılacak.',
-    `<div style="width:100%"><div class="satir"><select id="tIl" onchange="ilceDoldur('tIlce',this.value,'')"></select><select id="tIlce"></select></div>
+    `<div style="width:100%"><input id="tAra" class="konum-ara" placeholder="🔍 Şehir ya da ilçe yaz (örn: ereğli)" autocomplete="off" oninput="konumAra('t')" onkeydown="if(event.key==='Enter'){event.preventDefault();konumSec('t',0)}"><div id="tAraSonuc" class="konum-sonuc"></div><div class="satir" style="margin-top:6px"><select id="tIl" onchange="ilceDoldur('tIlce',this.value,'')"></select><select id="tIlce"></select></div>
     <div class="butonlar"><button class="b-ana" onclick="topluKonumUygula(false)">Uygula</button><button class="b-kirmizi" onclick="topluKonumUygula(true)">Şehri sil</button></div></div>`);
   ilDoldur('tIl','','— Şehir —'); ilceDoldur('tIlce','','');
 }
