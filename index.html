@@ -67,6 +67,13 @@
   .ay-gun.secili{background:var(--ana);color:#fff}
   .ay-say{position:absolute;bottom:2px;left:50%;transform:translateX(-50%);font-size:10px;background:var(--acik);color:var(--ana);border-radius:8px;padding:0 5px;font-weight:700}
   .ay-gun.secili .ay-say{background:#fff}
+  .ay-gun.tatil{color:#dc2626;font-weight:700}
+  .ay-gun.secili.tatil{color:#fff}
+  .ay-isaret{position:absolute;top:0;right:2px;font-size:10px;line-height:1}
+  .ozel-gun{padding:8px 10px;border-radius:8px;margin-top:6px;font-size:14px;background:#f8fafc;border-left:4px solid #94a3b8}
+  .ozel-gun.milli{border-left-color:#dc2626;background:#fef2f2}
+  .ozel-gun.dini{border-left-color:#059669;background:#ecfdf5}
+  .ozel-gun.ozel{border-left-color:#db2777;background:#fdf2f8}
   .etiketler{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
   .etk-kutu{border:1px solid #cbd5e1;border-radius:12px;padding:10px;margin-top:12px;background:#f8fafc}
   .etk-izgara{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
@@ -119,6 +126,7 @@
   <!-- BUGÜN -->
   <section id="s-bugun">
     <div id="yedekUyari"></div>
+    <div id="ozelGunBugun"></div>
     <div class="kart">
       <div class="kisi"><b>Bugünün ödevi</b><span id="sayac" class="alt"></span></div>
       <div class="ilerleme"><div id="bar" style="width:0%"></div></div>
@@ -232,6 +240,12 @@
       <div class="satir" style="margin-top:10px"><input id="yeniEtiket" placeholder="Yeni etiket adı"><button class="b-ana" onclick="etiketEkle()">+ Ekle</button></div>
       <button class="b-kirmizi tam" style="margin-top:10px" onclick="tumEtiketleriSifirla()">🧹 Tüm kişilerden etiketleri kaldır</button>
       <div class="alt" style="margin-top:4px">Etiketlerin kendisi silinmez, sadece kişilerin üzerinden kaldırılır.</div>
+    </div>
+
+    <div class="kart">
+      <b>🗓️ Takvimde özel günler</b>
+      <p class="alt">Takvim sekmesinde ve Bugün sayfasında gösterilir. Dini günler Diyanet takvimine göredir.</p>
+      <div id="ozelGunAyar"></div>
     </div>
 
     <div class="kart">
@@ -513,7 +527,7 @@ function cizBugun(){
   }
   document.getElementById('bittiBaslik').classList.toggle('gizli', !aranan.length);
   document.getElementById('bittiListe').innerHTML = aranan.map(k=>`<div class="kart"><div class="kisi"><b>${guvenli(k.ad)}</b><button class="b-gri" onclick="geriAl('${k.id}')">Geri al</button></div></div>`).join('');
-  yedekUyarisi(); durumYaz(sonDurum);
+  cizOzelGunBugun(); yedekUyarisi(); durumYaz(sonDurum);
 }
 
 function cizKisiler(){
@@ -618,8 +632,9 @@ function cizTakvim(){
   for(let d=1; d<=ayGunSayisi; d++){
     const t=takvimAy+'-'+String(d).padStart(2,'0');
     const n=(harita[t]||[]).length + (t===bugun?aranan.length:0);
-    const sinif=['ay-gun', t<bugun?'gecmis':'', t===bugun?'bugun':'', t===seciliGun?'secili':''].join(' ');
-    hucreler+=`<div class="${sinif}" onclick="gunSec('${t}')">${d}${n?`<span class="ay-say">${n}</span>`:''}</div>`;
+    const og=ozelGunler(t);
+    const sinif=['ay-gun', t<bugun?'gecmis':'', t===bugun?'bugun':'', t===seciliGun?'secili':'', og.some(x=>x.tatil)?'tatil':''].join(' ');
+    hucreler+=`<div class="${sinif}" onclick="gunSec('${t}')">${d}${og.length?`<span class="ay-isaret">${OZEL_SIMGE[og[0].tur]}</span>`:''}${n?`<span class="ay-say">${n}</span>`:''}</div>`;
   }
   // Seçili günün listesi
   const liste=harita[seciliGun]||[];
@@ -642,9 +657,10 @@ function cizTakvim(){
     </div>
     <div class="kart" style="border:2px solid var(--ana)">
       <div class="kisi"><b>${baslik}</b><span class="alt">${liste.length} kişi</span></div>
+      ${ozelGunler(seciliGun).map(ozelGunSatir).join('')}
       ${kisiler || (gecmis?'':'<div class="alt" style="padding:8px 0">Bu gün için arama yok.</div>')}${bitti}
       ${gecmis?'<div class="alt" style="padding:8px 0">Geçmiş bir gün.</div>':`<div class="butonlar"><button class="b-ana tam" onclick="gunEkleAc()">+ Bu güne kişi ekle</button></div>`}
-    </div>`;
+    </div>${cizAyOzelGunleri(y,m)}`;
 }
 // Seçili güne kişi ekleme penceresi
 function gunEkleAc(){
@@ -675,7 +691,7 @@ function cizAyarlar(){
   let rehberYok=false; try{ rehberYok=localStorage.getItem('aramaTakip_rehberYok')==='1'; }catch(_){}
   document.getElementById('rehberSecKutu').classList.toggle('gizli', rehberYok || !('contacts' in navigator && 'select' in (navigator.contacts||{})));
   const sv=document.getElementById('iceSeviye'); if(!sv.options.length){ sv.innerHTML=SECENEKLER.map(i=>`<option value="${i}" ${i===2?'selected':''}>${yildizYaz(i)}</option>`).join(''); }
-  cizEtiketAyar(); cizSablonAyar(); cizEtkinlikAyar(); cizKisiSenkronAyar(); cizAlanAyar();
+  cizEtiketAyar(); cizSablonAyar(); cizEtkinlikAyar(); cizKisiSenkronAyar(); cizAlanAyar(); cizOzelGunAyar();
   const s = veri.ayar.siklik;
   document.getElementById('sikliklar').innerHTML = SEVIYELER.map(y=>
     `<label>Seviye ${y} — <span class="yildiz">${yildizYaz(y)}</span></label><input type="number" min="1" id="sik${y}" value="${s[y]}" onchange="ayarKaydet()">`).join('');
@@ -947,10 +963,10 @@ function csvOku(metin){
 }
 
 /* ================== DOSYA YEDEĞİ ================== */
-function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:2,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,silinenler:veri.silinenler||{},ayarZaman:veri.ayarZaman||{},kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,waUygulama:veri.ayar.waUygulama||null,etkinlikler:veri.ayar.etkinlikler||null,etiketler:etiketler(),sablonlar:sablonlar(),alanlar:veri.ayar.alanlar||null}}); }
+function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:2,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,silinenler:veri.silinenler||{},ayarZaman:veri.ayarZaman||{},kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,waUygulama:veri.ayar.waUygulama||null,etkinlikler:veri.ayar.etkinlikler||null,etiketler:etiketler(),sablonlar:sablonlar(),alanlar:veri.ayar.alanlar||null,ozelGunGizle:veri.ayar.ozelGunGizle||null}}); }
 function yedekUygula(obj){
   if(!obj || !Array.isArray(obj.kisiler)) throw new Error('Geçersiz yedek dosyası');
-  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik={...VARSAYILAN_SIKLIK, ...(obj.ayar.siklik||veri.ayar.siklik)}; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; if(obj.ayar.etiketler) veri.ayar.etiketler=obj.ayar.etiketler; if(obj.ayar.sablonlar) veri.ayar.sablonlar=obj.ayar.sablonlar; if(obj.ayar.waUygulama) veri.ayar.waUygulama=obj.ayar.waUygulama; if(obj.ayar.etkinlikler) veri.ayar.etkinlikler=obj.ayar.etkinlikler; if(obj.ayar.alanlar) veri.ayar.alanlar=obj.ayar.alanlar; }
+  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik={...VARSAYILAN_SIKLIK, ...(obj.ayar.siklik||veri.ayar.siklik)}; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; if(obj.ayar.etiketler) veri.ayar.etiketler=obj.ayar.etiketler; if(obj.ayar.sablonlar) veri.ayar.sablonlar=obj.ayar.sablonlar; if(obj.ayar.waUygulama) veri.ayar.waUygulama=obj.ayar.waUygulama; if(obj.ayar.etkinlikler) veri.ayar.etkinlikler=obj.ayar.etkinlikler; if(obj.ayar.alanlar) veri.ayar.alanlar=obj.ayar.alanlar; if(obj.ayar.ozelGunGizle) veri.ayar.ozelGunGizle=obj.ayar.ozelGunGizle; }
   if(obj.silinenler) veri.silinenler=obj.silinenler; if(obj.ayarZaman) veri.ayarZaman=obj.ayarZaman;
   veri.guncelleme = obj.guncelleme || Date.now();
 }
@@ -1021,7 +1037,7 @@ async function driveOku(){
    Her kişinin ve her ayarın "son değişiklik zamanı" tutulur (kaydet() bunu kendiliğinden işaretler).
    Birleştirirken her kişi için en son değiştirilen taraf kazanır; silinen kişiler "silinenler" listesiyle aktarılır.
    İki cihaz aynı anda yazıp biri diğerini ezse bile, ezilen cihaz bir sonraki eşitlemede kendi yeni halini geri yazar. */
-const AYAR_ESIT=['siklik','gunlukMax','takvim','takvimSaat','takvimId','waUygulama','etkinlikler','etiketler','sablonlar','alanlar'];
+const AYAR_ESIT=['siklik','gunlukMax','takvim','takvimSaat','takvimId','waUygulama','etkinlikler','etiketler','sablonlar','alanlar','ozelGunGizle'];
 let anlikKisi=new Map(), anlikAyar={};
 function kisiImza(k){ const {_d,...x}=k; return JSON.stringify(x); }
 function anlikAl(){ anlikKisi=new Map(veri.kisiler.map(k=>[k.id,kisiImza(k)])); anlikAyar={}; AYAR_ESIT.forEach(a=>anlikAyar[a]=JSON.stringify(veri.ayar[a]===undefined?null:veri.ayar[a])); }
@@ -1828,6 +1844,59 @@ async function yolHaritaCiz(rota,sonuc,a,b){
   L.circleMarker(b,{radius:8,color:'#fff',weight:2,fillColor:'#dc2626',fillOpacity:1}).bindTooltip('Varış').addTo(yolKatman);
   setTimeout(()=>{ yolHarita.invalidateSize(); yolHarita.fitBounds(L.latLngBounds(rota.nokta.concat(sonuc.map(g=>g.c))).pad(0.08),{maxZoom:11}); },50);
 }
+
+/* ================== DİNİ VE MİLLİ GÜNLER ==================
+   Dini günler: Diyanet İşleri Başkanlığı dini günler takvimi. Hicri takvime bağlı oldukları için
+   her yıl Diyanet yayımlayınca buraya eklenir (kandil tarihleri o gecenin başladığı akşamdır).
+   Milli ve özel günler her yıl aynı tarihte olduğu için hesaplanır. */
+const DINI_GUNLER={
+  '2026-01-15':'Miraç Kandili','2026-02-02':'Berat Kandili','2026-02-19':'Ramazan ayı başlangıcı','2026-03-16':'Kadir Gecesi',
+  '2026-03-19':'Ramazan Bayramı arefesi','2026-03-20':'Ramazan Bayramı 1. gün','2026-03-21':'Ramazan Bayramı 2. gün','2026-03-22':'Ramazan Bayramı 3. gün',
+  '2026-05-26':'Kurban Bayramı arefesi','2026-05-27':'Kurban Bayramı 1. gün','2026-05-28':'Kurban Bayramı 2. gün','2026-05-29':'Kurban Bayramı 3. gün','2026-05-30':'Kurban Bayramı 4. gün',
+  '2026-06-16':'Hicri yılbaşı','2026-06-25':'Aşure Günü','2026-08-24':'Mevlid Kandili','2026-12-10':'Üç ayların başlangıcı, Regaip Kandili',
+  '2027-01-04':'Miraç Kandili','2027-01-22':'Berat Kandili','2027-02-08':'Ramazan ayı başlangıcı','2027-03-05':'Kadir Gecesi',
+  '2027-03-08':'Ramazan Bayramı arefesi','2027-03-09':'Ramazan Bayramı 1. gün','2027-03-10':'Ramazan Bayramı 2. gün','2027-03-11':'Ramazan Bayramı 3. gün',
+  '2027-05-15':'Kurban Bayramı arefesi','2027-05-16':'Kurban Bayramı 1. gün','2027-05-17':'Kurban Bayramı 2. gün','2027-05-18':'Kurban Bayramı 3. gün','2027-05-19':'Kurban Bayramı 4. gün',
+  '2027-06-06':'Hicri yılbaşı','2027-06-15':'Aşure Günü','2027-08-13':'Mevlid Kandili','2027-11-29':'Üç ayların başlangıcı','2027-12-02':'Regaip Kandili','2027-12-24':'Miraç Kandili'};
+const DINI_SON_YIL=2027;
+const MILLI_GUNLER={'01-01':['Yılbaşı',1],'03-18':['Çanakkale Zaferi ve Şehitleri Anma Günü',0],'04-23':['Ulusal Egemenlik ve Çocuk Bayramı',1],'05-01':['Emek ve Dayanışma Günü',1],
+  '05-19':["Atatürk'ü Anma, Gençlik ve Spor Bayramı",1],'07-15':['Demokrasi ve Millî Birlik Günü',1],'08-30':['Zafer Bayramı',1],'10-28':['Cumhuriyet Bayramı arifesi',0],
+  '10-29':['Cumhuriyet Bayramı',1],'11-10':["Atatürk'ü Anma Günü",0]};
+const OZEL_GUNLER={'02-14':'Sevgililer Günü','03-08':'Dünya Kadınlar Günü','11-24':'Öğretmenler Günü'};
+const OZEL_SIMGE={milli:'🇹🇷',dini:'🌙',ozel:'💐'}, OZEL_TUR_AD={milli:'Milli günler ve bayramlar',dini:'Dini günler, bayramlar ve kandiller',ozel:'Özel günler (Anneler/Babalar Günü, Öğretmenler Günü...)'};
+function ayinPazari(y,ay,kacinci){ const d=new Date(y,ay-1,1); return 1+((7-d.getDay())%7)+7*(kacinci-1); }
+function ozelGunler(t){
+  const gizle=veri.ayar.ozelGunGizle||{}, md=t.slice(5), y=+t.slice(0,4), gun=+t.slice(8), l=[];
+  if(!gizle.dini && DINI_GUNLER[t]){ const ad=DINI_GUNLER[t]; l.push({tur:'dini', ad, tatil:/Bayramı \d\. gün/.test(ad), yarim:/arefesi/.test(ad)}); }
+  if(!gizle.milli && MILLI_GUNLER[md]) l.push({tur:'milli', ad:MILLI_GUNLER[md][0], tatil:!!MILLI_GUNLER[md][1], yarim:md==='10-28'});
+  if(!gizle.ozel){
+    if(OZEL_GUNLER[md]) l.push({tur:'ozel', ad:OZEL_GUNLER[md]});
+    if(md.slice(0,2)==='05' && gun===ayinPazari(y,5,2)) l.push({tur:'ozel', ad:'Anneler Günü'});
+    if(md.slice(0,2)==='06' && gun===ayinPazari(y,6,3)) l.push({tur:'ozel', ad:'Babalar Günü'});
+  }
+  return l;
+}
+function ozelGunSatir(g){ return `<div class="ozel-gun ${g.tur}">${OZEL_SIMGE[g.tur]} <b>${guvenli(g.ad)}</b>${g.tatil?' <span class="alt">• resmî tatil</span>':g.yarim?' <span class="alt">• yarım gün tatil</span>':''}</div>`; }
+function cizAyOzelGunleri(y,m){
+  const gunSay=new Date(y,m,0).getDate(), l=[];
+  for(let d=1; d<=gunSay; d++){ const t=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'); ozelGunler(t).forEach(g=>l.push({t,d,g})); }
+  const gizle=veri.ayar.ozelGunGizle||{}, eksik = !gizle.dini && y>DINI_SON_YIL;
+  if(!l.length && !eksik) return '';
+  return `<div class="kart"><b>🗓️ ${AYLAR[m-1]} ayının özel günleri</b>`
+    + l.map(x=>`<div class="ozel-gun ${x.g.tur}" style="cursor:pointer" onclick="gunSec('${x.t}')"><b>${x.d} ${AYLAR[m-1]}</b> <span class="alt">${tarihYaz(x.t).split(' ').pop()}</span> · ${OZEL_SIMGE[x.g.tur]} ${guvenli(x.g.ad)}${x.g.tatil?' <span class="alt">• tatil</span>':''}</div>`).join('')
+    + (eksik?`<div class="alt" style="margin-top:8px">🌙 ${y} dini günleri Diyanet takvimi yayımlanınca eklenecek.</div>`:'')+'</div>';
+}
+function cizOzelGunBugun(){
+  const el=document.getElementById('ozelGunBugun'); if(!el) return;
+  const b=bugunStr(), yarin=gunEkle(b,1), bg=ozelGunler(b), yg=ozelGunler(yarin);
+  el.innerHTML = (bg.length||yg.length) ? `<div class="kart">${bg.map(g=>ozelGunSatir({...g, ad:'Bugün: '+g.ad})).join('')}${yg.map(g=>ozelGunSatir({...g, ad:'Yarın: '+g.ad})).join('')}
+    ${bg.some(g=>g.tur!=='milli'||g.tatil)?'<div class="alt" style="margin-top:6px">Tebrik için kişilerin yanındaki 💬 düğmesini kullanabilirsin.</div>':''}</div>` : '';
+}
+function cizOzelGunAyar(){
+  const el=document.getElementById('ozelGunAyar'); if(!el) return; const gizle=veri.ayar.ozelGunGizle||{};
+  el.innerHTML=Object.keys(OZEL_SIMGE).map(t=>`<label style="display:flex;gap:10px;align-items:center;color:var(--yazi);font-size:15px;margin-top:10px"><input type="checkbox" style="width:22px;height:22px;margin:0" ${gizle[t]?'':'checked'} onchange="ozelGunGoster('${t}',this.checked)"> ${OZEL_SIMGE[t]} ${OZEL_TUR_AD[t]}</label>`).join('');
+}
+function ozelGunGoster(t,acik){ const g={...(veri.ayar.ozelGunGizle||{})}; if(acik) delete g[t]; else g[t]=true; veri.ayar.ozelGunGizle=Object.keys(g).length?g:null; if(!veri.ayar.ozelGunGizle) delete veri.ayar.ozelGunGizle; kaydet(); bildir(OZEL_SIMGE[t]+' '+(acik?'gösteriliyor':'gizlendi')); }
 
 /* ================== KİŞİ KARTI ALANLARI ==================
    Hazır alanlar + kullanıcının eklediği alanlar. Değerler kişide k.ek = {alanId: değer} olarak durur.
