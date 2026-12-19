@@ -84,6 +84,15 @@
   .leaflet-popup-content{font-size:13px;line-height:1.4}
   .konum-sonuc{background:#fff;border:1px solid #cbd5e1;border-radius:8px;margin-top:4px;max-height:280px;overflow:auto}
   .konum-sonuc:empty{display:none}
+  details.etk-kutu summary{cursor:pointer;list-style:none}
+  details.etk-kutu summary::-webkit-details-marker{display:none}
+  details.etk-kutu summary::after{content:' ▾';color:var(--gri)}
+  details.etk-kutu[open] summary::after{content:' ▴'}
+  .ek-grup{font-size:13px;font-weight:700;color:var(--ana);margin:14px 0 0}
+  textarea{font-family:inherit}
+  .alan-satir{display:flex;gap:6px;align-items:center;margin-top:8px}
+  .alan-satir input[type=text]{flex:1;margin-top:0}
+  .alan-satir select{width:auto;margin-top:0}
   .konum-secenek{padding:11px 12px;border-bottom:1px solid #f1f5f9;cursor:pointer;font-size:15px}
   .konum-secenek:last-child{border-bottom:none}
   .konum-secenek:active,.konum-secenek.ilk{background:#f0fdfa}
@@ -226,6 +235,14 @@
     </div>
 
     <div class="kart">
+      <b>📇 Kişi kartı alanları</b>
+      <p class="alt">Kişi kartındaki "Diğer bilgiler" bölümü. Kutuyu kaldırırsan alan gizlenir (girilen bilgiler silinmez). Adı değiştirmek için yazıya dokun.</p>
+      <div id="alanAyar"></div>
+      <div class="alan-satir" style="margin-top:12px"><input type="text" id="yeniAlanAd" placeholder="Yeni alan adı (örn: Ürün ilgisi)"><select id="yeniAlanTur"><option value="metin">Kısa yazı</option><option value="uzun">Uzun yazı</option><option value="tarih">Tarih</option><option value="telefon">Telefon</option><option value="eposta">E-posta</option></select></div>
+      <button class="b-ana tam" style="margin-top:8px" onclick="alanEkle()">+ Alan ekle</button>
+    </div>
+
+    <div class="kart">
       <b>🎟️ Etkinlik adları</b>
       <p class="alt">Kişi kartındaki 10 onay kutusunun adları. Örn: "Ocak tanıtımı", "Webinar 1".</p>
       <div id="etkinlikAyar"></div>
@@ -339,6 +356,8 @@
     <label>Sonraki arama tarihi (isteğe bağlı)</label><input id="fPlan" type="date">
     <div class="alt" id="fPlanBilgi"></div>
     <label>Doğum günü (isteğe bağlı)</label><input id="fDogum" type="date">
+    <details class="etk-kutu" id="fEkKutu"><summary><b>📇 Diğer bilgiler</b> <span class="alt" id="fEkSay"></span></summary><div id="fEk"></div>
+      <div class="alt" style="margin-top:10px">Alanları Ayarlar → Kişi kartı alanları'ndan değiştirebilirsin.</div></details>
     <label>Etiketler</label><div id="fEtiket" style="margin-top:6px"></div>
     <div class="etk-kutu"><b>🎟️ Etkinlikler</b><div class="alt">Dokun: boş → ✔️ geldi → ❌ gelmedi → boş</div><div class="etk-izgara" id="fEtkinlik"></div></div>
     <label>Not</label><textarea id="fNot" rows="2"></textarea>
@@ -496,7 +515,7 @@ function cizBugun(){
 function cizKisiler(){
   const q = document.getElementById('ara').value.toLocaleLowerCase('tr');
   cizEtiketFiltre();
-  const l = veri.kisiler.filter(k=>(k.ad.toLocaleLowerCase('tr').includes(q) || (k.tel||'').includes(q) || (q.length>2 && konumMetni(k).toLocaleLowerCase('tr').includes(q))) && (!filtreEtiket || (filtreEtiket==='__takipsiz' ? !takipte(k) : filtreEtiket==='__konumsuz' ? !k.il : (k.etiketler||[]).includes(filtreEtiket))))
+  const l = veri.kisiler.filter(k=>(k.ad.toLocaleLowerCase('tr').includes(q) || (k.tel||'').includes(q) || (q.length>2 && (konumMetni(k)+' '+Object.values(k.ek||{}).join(' ')).toLocaleLowerCase('tr').includes(q))) && (!filtreEtiket || (filtreEtiket==='__takipsiz' ? !takipte(k) : filtreEtiket==='__konumsuz' ? !k.il : (k.etiketler||[]).includes(filtreEtiket))))
     .sort((a,b)=>b.yildiz-a.yildiz || a.ad.localeCompare(b.ad,'tr'));
   const gosterilen=l.slice(0,kisiLimit);
   sonFiltre=l; cizTopluBar();
@@ -652,7 +671,7 @@ function cizAyarlar(){
   let rehberYok=false; try{ rehberYok=localStorage.getItem('aramaTakip_rehberYok')==='1'; }catch(_){}
   document.getElementById('rehberSecKutu').classList.toggle('gizli', rehberYok || !('contacts' in navigator && 'select' in (navigator.contacts||{})));
   const sv=document.getElementById('iceSeviye'); if(!sv.options.length){ sv.innerHTML=SECENEKLER.map(i=>`<option value="${i}" ${i===2?'selected':''}>${yildizYaz(i)}</option>`).join(''); }
-  cizEtiketAyar(); cizSablonAyar(); cizEtkinlikAyar(); cizKisiSenkronAyar();
+  cizEtiketAyar(); cizSablonAyar(); cizEtkinlikAyar(); cizKisiSenkronAyar(); cizAlanAyar();
   const s = veri.ayar.siklik;
   document.getElementById('sikliklar').innerHTML = SEVIYELER.map(y=>
     `<label>Seviye ${y} — <span class="yildiz">${yildizYaz(y)}</span></label><input type="number" min="1" id="sik${y}" value="${s[y]}" onchange="ayarKaydet()">`).join('');
@@ -714,6 +733,7 @@ function kisiFormu(id){
   document.getElementById('fNot').value = duzenlenen?.not||'';
   document.getElementById('fDogum').value = duzenlenen?.dogum||'';
   document.getElementById('fAdres').value = duzenlenen?.adres||'';
+  cizFormEk(duzenlenen);
   konumAraTemizle('f'); ilDoldur('fIl', duzenlenen?.il||'', '— Şehir —'); ilceDoldur('fIlce', duzenlenen?.il||'', duzenlenen?.ilce||'');
   cizFormGecmis(duzenlenen);
   document.getElementById('fSon').value = duzenlenen && !duzenlenen.ilkTahmin ? duzenlenen.sonArama : '';
@@ -745,6 +765,7 @@ function kisiKaydet(){
   k.ad=ad; k.tel=document.getElementById('fTel').value.trim(); k.not=document.getElementById('fNot').value.trim(); k.yildiz=secYildiz; if(secElle) k.yildizElle=true; else delete k.yildizElle; k.etiketler=[...secEtiketler]; k.dogum=document.getElementById('fDogum').value||null;
   konumYaz(k, document.getElementById('fIl').value, document.getElementById('fIlce').value);
   const adr=document.getElementById('fAdres').value.trim(); if(adr) k.adres=adr; else delete k.adres;
+  formEkKaydet(k);
   k.etkinlik = secEtkinlik.some(Boolean) ? Array.from({length:ETKINLIK_SAYI},(_,i)=>secEtkinlik[i]||'') : undefined; if(!k.etkinlik) delete k.etkinlik;
   if(son){ k.sonArama=son; k.ilkTahmin=false; }
   else if(!duzenlenen || (yildizDegisti && k.ilkTahmin)){ k.sonArama=yayilmisTarih(secYildiz); k.ilkTahmin=true; }
@@ -801,10 +822,10 @@ function kisileriEkle(yeni,seviye){
     yeni.forEach(y=>{
       const t=(y.tel||'').replace(/\D/g,'').slice(-10);
       if(!t){ numarasiz++; return; }
-      if(mevcutTel.has(t)){ tekrar++; const m=telKisi.get(t); if(m && !m.dogum && y.dogum){ m.dogum=y.dogum; dogumTamam++; } if(m && !m.il && y.konum) konumYaz(m,y.konum.il,y.konum.ilce); if(m && !m.adres && y.adres) m.adres=y.adres; return; }
+      if(mevcutTel.has(t)){ tekrar++; const m=telKisi.get(t); if(m && !m.dogum && y.dogum){ m.dogum=y.dogum; dogumTamam++; } if(m && !m.il && y.konum) konumYaz(m,y.konum.il,y.konum.ilce); if(m && !m.adres && y.adres) m.adres=y.adres; if(m) ekDoldur(m,y.ek); return; }
       mevcutTel.add(t);
       const nk={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), ad:y.ad, tel:y.tel, not:'', yildiz:seviye, sonArama:yayilmisTarih(seviye), ilkTahmin:true, ...(y.dogum?{dogum:y.dogum}:{})};
-      if(y.konum) konumYaz(nk,y.konum.il,y.konum.ilce); if(y.adres) nk.adres=y.adres; veri.kisiler.push(nk);
+      if(y.konum) konumYaz(nk,y.konum.il,y.konum.ilce); if(y.adres) nk.adres=y.adres; ekDoldur(nk,y.ek); veri.kisiler.push(nk);
       eklenen++; if(y.dogum) dogumlu++;
     });
     kaydet(); cizBugun(); bildir('',1);
@@ -866,7 +887,7 @@ function vcfOku(metin){
   const sonuc=[];
   metin=metin.replace(/^﻿/,'').replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,''); // katlanmış satırları birleştir
   metin.split(/BEGIN:VCARD/i).slice(1).forEach(kart=>{
-    const satirlar=kart.split('\n'); let fn='',n='',org='',tel='',cep='',dogum=null,konum=null,adres='';
+    const satirlar=kart.split('\n'); let fn='',n='',org='',tel='',cep='',dogum=null,konum=null,adres='',eposta='',unvan='';
     for(let i=0;i<satirlar.length;i++){
       let s=satirlar[i]; const ik=s.indexOf(':'); if(ik<0) continue;
       const anahtar=s.slice(0,ik).toUpperCase();
@@ -878,11 +899,13 @@ function vcfOku(metin){
       else if(ozellik==='N' && !n){ const p=qpCoz(d,anahtar).split(';'); n=[p[1],p[2],p[0]].filter(x=>x&&x.trim()).join(' '); }
       else if(ozellik==='ORG' && !org) org=qpCoz(d,anahtar).split(';')[0];
       else if(ozellik==='BDAY' && !dogum) dogum=dogumCoz(d);
+      else if(ozellik==='EMAIL' && !eposta) eposta=d.replace(/^mailto:/i,'').trim();
+      else if(ozellik==='TITLE' && !unvan) unvan=qpCoz(d,anahtar).trim();
       else if(ozellik==='ADR' && !konum){ const p=qpCoz(d,anahtar).split(';'); konum=konumTahmin([p[4],p[3]]); adres=[p[2],p[1],p[3],p[4]].map(x=>(x||'').replace(/\\,/g,',').trim()).filter(Boolean).join(', '); } // ;;sokak;ilçe;il;posta;ülke
       else if(ozellik==='TEL'){ const t=d.replace(/^tel:/i,''); if(!tel) tel=t; if(!cep && /CELL|MOBILE|IPHONE/.test(anahtar)) cep=t; }
     }
     const ad=(fn||n||org).replace(/\\,/g,',').replace(/\\;/g,';').trim() || cep || tel;
-    if(ad) sonuc.push({ad, tel:cep||tel, dogum, konum, adres});
+    if(ad) sonuc.push({ad, tel:cep||tel, dogum, konum, adres, ek:{eposta, meslek:unvan, isyeri:(org||'').replace(/\\,/g,',').trim()}});
   });
   return sonuc;
 }
@@ -920,10 +943,10 @@ function csvOku(metin){
 }
 
 /* ================== DOSYA YEDEĞİ ================== */
-function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:2,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,silinenler:veri.silinenler||{},ayarZaman:veri.ayarZaman||{},kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,waUygulama:veri.ayar.waUygulama||null,etkinlikler:veri.ayar.etkinlikler||null,etiketler:etiketler(),sablonlar:sablonlar()}}); }
+function yedekVerisi(){ return JSON.stringify({uygulama:'arama-takip',surum:2,tarih:new Date().toISOString(),guncelleme:veri.guncelleme,silinenler:veri.silinenler||{},ayarZaman:veri.ayarZaman||{},kisiler:veri.kisiler,ayar:{siklik:veri.ayar.siklik,gunlukMax:veri.ayar.gunlukMax,takvim:!!veri.ayar.takvim,takvimSaat:veri.ayar.takvimSaat||'10:00',takvimId:veri.ayar.takvimId||null,waUygulama:veri.ayar.waUygulama||null,etkinlikler:veri.ayar.etkinlikler||null,etiketler:etiketler(),sablonlar:sablonlar(),alanlar:veri.ayar.alanlar||null}}); }
 function yedekUygula(obj){
   if(!obj || !Array.isArray(obj.kisiler)) throw new Error('Geçersiz yedek dosyası');
-  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik={...VARSAYILAN_SIKLIK, ...(obj.ayar.siklik||veri.ayar.siklik)}; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; if(obj.ayar.etiketler) veri.ayar.etiketler=obj.ayar.etiketler; if(obj.ayar.sablonlar) veri.ayar.sablonlar=obj.ayar.sablonlar; if(obj.ayar.waUygulama) veri.ayar.waUygulama=obj.ayar.waUygulama; if(obj.ayar.etkinlikler) veri.ayar.etkinlikler=obj.ayar.etkinlikler; }
+  veri.kisiler=obj.kisiler; if(obj.ayar){ veri.ayar.siklik={...VARSAYILAN_SIKLIK, ...(obj.ayar.siklik||veri.ayar.siklik)}; veri.ayar.gunlukMax=obj.ayar.gunlukMax||0; veri.ayar.takvim=!!obj.ayar.takvim; veri.ayar.takvimSaat=obj.ayar.takvimSaat||'10:00'; veri.ayar.takvimId=obj.ayar.takvimId||veri.ayar.takvimId||null; if(obj.ayar.etiketler) veri.ayar.etiketler=obj.ayar.etiketler; if(obj.ayar.sablonlar) veri.ayar.sablonlar=obj.ayar.sablonlar; if(obj.ayar.waUygulama) veri.ayar.waUygulama=obj.ayar.waUygulama; if(obj.ayar.etkinlikler) veri.ayar.etkinlikler=obj.ayar.etkinlikler; if(obj.ayar.alanlar) veri.ayar.alanlar=obj.ayar.alanlar; }
   if(obj.silinenler) veri.silinenler=obj.silinenler; if(obj.ayarZaman) veri.ayarZaman=obj.ayarZaman;
   veri.guncelleme = obj.guncelleme || Date.now();
 }
@@ -994,7 +1017,7 @@ async function driveOku(){
    Her kişinin ve her ayarın "son değişiklik zamanı" tutulur (kaydet() bunu kendiliğinden işaretler).
    Birleştirirken her kişi için en son değiştirilen taraf kazanır; silinen kişiler "silinenler" listesiyle aktarılır.
    İki cihaz aynı anda yazıp biri diğerini ezse bile, ezilen cihaz bir sonraki eşitlemede kendi yeni halini geri yazar. */
-const AYAR_ESIT=['siklik','gunlukMax','takvim','takvimSaat','takvimId','waUygulama','etkinlikler','etiketler','sablonlar'];
+const AYAR_ESIT=['siklik','gunlukMax','takvim','takvimSaat','takvimId','waUygulama','etkinlikler','etiketler','sablonlar','alanlar'];
 let anlikKisi=new Map(), anlikAyar={};
 function kisiImza(k){ const {_d,...x}=k; return JSON.stringify(x); }
 function anlikAl(){ anlikKisi=new Map(veri.kisiler.map(k=>[k.id,kisiImza(k)])); anlikAyar={}; AYAR_ESIT.forEach(a=>anlikAyar[a]=JSON.stringify(veri.ayar[a]===undefined?null:veri.ayar[a])); }
@@ -1177,12 +1200,14 @@ function googleKisiCoz(p){
   const zaman=Math.max(0,...((p.metadata&&p.metadata.sources)||[]).map(x=>Date.parse(x.updateTime)||0));
   const adr=(p.addresses||[])[0]; const konum=adr ? adresCoz(adr) : null;
   const adres=adr ? String(adr.formattedValue||'').replace(/\s*\n\s*/g,', ').trim() : '';
-  return {gid:p.resourceName, ad:ad.trim(), tel:tel.trim(), dogum, zaman, konum, adres};
+  const org=(p.organizations||[])[0]||{};
+  const ek={eposta:(((p.emailAddresses||[])[0]||{}).value||'').trim(), meslek:String(org.title||'').trim(), isyeri:String(org.name||'').trim()};
+  return {gid:p.resourceName, ad:ad.trim(), tel:tel.trim(), dogum, zaman, konum, adres, ek};
 }
 async function googleKisileriOku(){
   const l=[]; let sayfa='';
   do{
-    const r=await driveIstek('https://people.googleapis.com/v1/people/me/connections?personFields=names,phoneNumbers,birthdays,addresses,metadata&pageSize=1000&sortOrder=FIRST_NAME_ASCENDING'+(sayfa?'&pageToken='+encodeURIComponent(sayfa):''));
+    const r=await driveIstek('https://people.googleapis.com/v1/people/me/connections?personFields=names,phoneNumbers,birthdays,addresses,emailAddresses,organizations,metadata&pageSize=1000&sortOrder=FIRST_NAME_ASCENDING'+(sayfa?'&pageToken='+encodeURIComponent(sayfa):''));
     const j=await r.json(); (j.connections||[]).forEach(p=>l.push(googleKisiCoz(p))); sayfa=j.nextPageToken||'';
   }while(sayfa);
   return l;
@@ -1215,12 +1240,13 @@ async function googleKisilerEsitle(elle){
         if(g.dogum && !k.dogum){ k.dogum=g.dogum; d=true; }
         if(g.konum && !k.il){ konumYaz(k, g.konum.il, g.konum.ilce); d=true; } // uygulamada elle girilen şehir rehberle ezilmez
         if(g.adres && !k.adres){ k.adres=g.adres; d=true; }
+        if(ekDoldur(k,g.ek)) d=true; // sadece boş alanlar dolar
         if(k.rehberdeYok){ delete k.rehberdeYok; geriGeldi++; d=true; }
         if(d) guncel++;
       } else if(t){
         if(telMap.has(t)) return; // aynı numara zaten var (başka bir Google kaydına bağlı)
         const nk={id:yeniId(), gid:g.gid, ad:g.ad||g.tel, tel:g.tel, etiketler:[], not:'', yildiz:seviye, sonArama:yayilmisTarih(seviye), ilkTahmin:true, ...(g.dogum?{dogum:g.dogum}:{})};
-        if(g.konum) konumYaz(nk, g.konum.il, g.konum.ilce); if(g.adres) nk.adres=g.adres;
+        if(g.konum) konumYaz(nk, g.konum.il, g.konum.ilce); if(g.adres) nk.adres=g.adres; ekDoldur(nk,g.ek);
         veri.kisiler.push(nk); telMap.set(t,nk); gorulen.add(nk.id); yeni++;
       }
     });
@@ -1797,6 +1823,66 @@ async function yolHaritaCiz(rota,sonuc,a,b){
   L.circleMarker(a,{radius:8,color:'#fff',weight:2,fillColor:'#16a34a',fillOpacity:1}).bindTooltip('Başlangıç').addTo(yolKatman);
   L.circleMarker(b,{radius:8,color:'#fff',weight:2,fillColor:'#dc2626',fillOpacity:1}).bindTooltip('Varış').addTo(yolKatman);
   setTimeout(()=>{ yolHarita.invalidateSize(); yolHarita.fitBounds(L.latLngBounds(rota.nokta.concat(sonuc.map(g=>g.c))).pad(0.08),{maxZoom:11}); },50);
+}
+
+/* ================== KİŞİ KARTI ALANLARI ==================
+   Hazır alanlar + kullanıcının eklediği alanlar. Değerler kişide k.ek = {alanId: değer} olarak durur.
+   Ayar hiç değiştirilmediyse veri.ayar.alanlar boştur ve hazır liste kullanılır. */
+const VARSAYILAN_ALANLAR=[
+  {id:'eposta',ad:'E-posta',tur:'eposta',grup:'İletişim'},{id:'tel2',ad:'2. telefon',tur:'telefon',grup:'İletişim'},{id:'instagram',ad:'Instagram',tur:'instagram',grup:'İletişim'},
+  {id:'meslek',ad:'Meslek',tur:'metin',grup:'İş'},{id:'isyeri',ad:'İş yeri',tur:'metin',grup:'İş'},
+  {id:'tanisma',ad:'Nasıl tanıştık',tur:'uzun',grup:'Tanışma ve aile'},{id:'tanistiran',ad:'Kim tanıştırdı',tur:'metin',grup:'Tanışma ve aile'},
+  {id:'es',ad:'Eşinin adı',tur:'metin',grup:'Tanışma ve aile'},{id:'cocuklar',ad:'Çocukları',tur:'metin',grup:'Tanışma ve aile'},{id:'ilgi',ad:'İlgi alanları',tur:'uzun',grup:'Tanışma ve aile'}];
+const ALAN_TUR={metin:'Kısa yazı',uzun:'Uzun yazı',tarih:'Tarih',telefon:'Telefon',eposta:'E-posta',instagram:'Instagram'};
+function alanlar(){ return veri.ayar.alanlar || VARSAYILAN_ALANLAR; }
+function alanlarDuzenle(){ if(!veri.ayar.alanlar) veri.ayar.alanlar=VARSAYILAN_ALANLAR.map(a=>({...a})); return veri.ayar.alanlar; }
+function ekDoldur(k,ek){ let d=false; Object.entries(ek||{}).forEach(([a,v])=>{ v=String(v||'').trim(); if(v && !(k.ek && k.ek[a])){ k.ek={...(k.ek||{}), [a]:v}; d=true; } }); return d; }
+function ekLink(tur,v){
+  v=String(v||'').trim(); if(!v) return '';
+  if(tur==='eposta') return 'mailto:'+v;
+  if(tur==='telefon') return 'tel:'+v.replace(/[^\d+]/g,'');
+  if(tur==='instagram') return /^https?:/i.test(v) ? v : 'https://instagram.com/'+encodeURIComponent(v.replace(/^@/,''));
+  return '';
+}
+const EK_SIMGE={eposta:'✉️',telefon:'📞',instagram:'📷'};
+function cizFormEk(k){
+  const ek=(k&&k.ek)||{}, l=alanlar().filter(a=>!a.gizli); let grup=null, dolu=0;
+  document.getElementById('fEk').innerHTML = l.map(a=>{
+    const v=ek[a.id]||''; if(v) dolu++;
+    const bas = (a.grup||'Benim alanlarım')!==grup ? `<div class="ek-grup">${guvenli(grup=(a.grup||'Benim alanlarım'))}</div>` : '';
+    const ph = a.tur==='instagram' ? ' placeholder="kullanıcı adı"' : '';
+    const kutu = a.tur==='uzun' ? `<textarea id="fEk_${a.id}" rows="2">${guvenli(v)}</textarea>`
+      : `<input id="fEk_${a.id}" type="${{tarih:'date',telefon:'tel',eposta:'email'}[a.tur]||'text'}" value="${guvenli(v)}"${ph}>`;
+    const btn = EK_SIMGE[a.tur] ? `<button class="b-acik" style="margin-top:4px" onclick="ekAc('${a.id}','${a.tur}')">${EK_SIMGE[a.tur]}</button>` : '';
+    return bas+`<label>${guvenli(a.ad)}</label>`+(btn?`<div class="satir">${kutu}${btn}</div>`:kutu);
+  }).join('') || '<div class="alt" style="margin-top:8px">Görünen alan yok.</div>';
+  document.getElementById('fEkSay').textContent = dolu ? '('+dolu+' dolu)' : '';
+  document.getElementById('fEkKutu').open = dolu>0;
+}
+function ekAc(id,tur){ const u=ekLink(tur, document.getElementById('fEk_'+id).value); if(!u){ bildir('Önce bilgiyi yaz'); return; } if(tur==='instagram') window.open(u,'_blank'); else location.href=u; }
+function formEkKaydet(k){
+  const ek={...(k.ek||{})}; // gizli alanlardaki bilgiler korunur
+  alanlar().filter(a=>!a.gizli).forEach(a=>{ const el=document.getElementById('fEk_'+a.id); if(!el) return; const v=el.value.trim(); if(v) ek[a.id]=v; else delete ek[a.id]; });
+  if(Object.keys(ek).length) k.ek=ek; else delete k.ek;
+}
+function cizAlanAyar(){
+  const el=document.getElementById('alanAyar'); if(!el) return;
+  el.innerHTML = alanlar().map((a,i)=>`<div class="alan-satir"><input type="checkbox" style="width:22px;height:22px;margin:0" ${a.gizli?'':'checked'} onchange="alanGoster(${i},this.checked)">
+    <input type="text" value="${guvenli(a.ad)}" onchange="alanAd(${i},this.value)"><span class="alt" style="white-space:nowrap">${ALAN_TUR[a.tur]||''}</span>
+    ${a.ozel?`<button class="b-kirmizi" style="padding:6px 10px" onclick="alanSil(${i})">🗑</button>`:''}</div>`).join('');
+}
+function alanGoster(i,acik){ const a=alanlarDuzenle()[i]; if(acik) delete a.gizli; else a.gizli=true; kaydet(); bildir(acik?'Alan gösteriliyor':'Alan gizlendi'); }
+function alanAd(i,ad){ ad=ad.trim(); if(!ad){ cizAlanAyar(); return; } alanlarDuzenle()[i].ad=ad; kaydet(); bildir('📇 Kaydedildi'); }
+function alanEkle(){
+  const ad=document.getElementById('yeniAlanAd').value.trim(); if(!ad){ bildir('Alan adı yaz'); return; }
+  alanlarDuzenle().push({id:'a'+Date.now().toString(36), ad, tur:document.getElementById('yeniAlanTur').value, ozel:true});
+  document.getElementById('yeniAlanAd').value=''; kaydet(); cizAlanAyar(); bildir('📇 "'+ad+'" eklendi');
+}
+function alanSil(i){
+  const l=alanlarDuzenle(), a=l[i], n=veri.kisiler.filter(k=>k.ek && k.ek[a.id]).length;
+  if(!confirm('"'+a.ad+'" alanı silinsin mi?'+(n?'\n'+n+' kişideki bu bilgi de silinecek.':''))) return;
+  l.splice(i,1); veri.kisiler.forEach(k=>{ if(k.ek && a.id in k.ek){ delete k.ek[a.id]; if(!Object.keys(k.ek).length) delete k.ek; } });
+  kaydet(); cizAlanAyar(); bildir('🗑 Alan silindi');
 }
 
 /* ================== DİĞER ================== */
