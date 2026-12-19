@@ -236,10 +236,12 @@
 
     <div class="kart">
       <b>📇 Kişi kartı alanları</b>
-      <p class="alt">Kişi kartındaki "Diğer bilgiler" bölümü. Kutuyu kaldırırsan alan gizlenir (girilen bilgiler silinmez). Adı değiştirmek için yazıya dokun.</p>
+      <p class="alt">Kişi kartındaki "Diğer bilgiler" bölümü. Kutuyu kaldırırsan alan gizlenir (girilen bilgiler silinmez). 🗑 ile alanı tamamen silersin. Adı değiştirmek için yazıya dokun.</p>
       <div id="alanAyar"></div>
       <div class="alan-satir" style="margin-top:12px"><input type="text" id="yeniAlanAd" placeholder="Yeni alan adı (örn: Ürün ilgisi)"><select id="yeniAlanTur"><option value="metin">Kısa yazı</option><option value="uzun">Uzun yazı</option><option value="tarih">Tarih</option><option value="telefon">Telefon</option><option value="eposta">E-posta</option></select></div>
-      <button class="b-ana tam" style="margin-top:8px" onclick="alanEkle()">+ Alan ekle</button>
+      <button class="b-acik tam" style="margin-top:8px" onclick="alanEkle()">+ Alan ekle</button>
+      <button class="b-ana tam" style="margin-top:8px" onclick="ayarlarKaydet()">💾 Kaydet</button>
+      <button class="b-gri tam" style="margin-top:6px;font-size:13px" onclick="alanlarGeriGetir()">↺ Silinen hazır alanları geri getir</button>
     </div>
 
     <div class="kart">
@@ -255,6 +257,8 @@
       <div class="butonlar gizli" id="rehberSecKutu"><button class="b-ana tam" onclick="rehberdenSec()">📱 Telefon rehberinden seç</button></div>
       <label>ya da rehber dosyası (.vcf / .csv) seç</label><input type="file" id="iceAktarDosya" accept=".vcf,.vcard,.csv,text/vcard,text/x-vcard,text/directory,text/csv,text/comma-separated-values,text/plain,application/octet-stream" onchange="iceAktar(this)">
     </div>
+
+    <button class="b-ana tam" style="padding:14px;font-size:16px;margin-bottom:10px" onclick="ayarlarKaydet()">💾 Ayarları kaydet</button>
 
     <div class="kart">
       <b>💾 Ek yedek (dosya olarak indir)</b>
@@ -1869,7 +1873,7 @@ function cizAlanAyar(){
   const el=document.getElementById('alanAyar'); if(!el) return;
   el.innerHTML = alanlar().map((a,i)=>`<div class="alan-satir"><input type="checkbox" style="width:22px;height:22px;margin:0" ${a.gizli?'':'checked'} onchange="alanGoster(${i},this.checked)">
     <input type="text" value="${guvenli(a.ad)}" onchange="alanAd(${i},this.value)"><span class="alt" style="white-space:nowrap">${ALAN_TUR[a.tur]||''}</span>
-    ${a.ozel?`<button class="b-kirmizi" style="padding:6px 10px" onclick="alanSil(${i})">🗑</button>`:''}</div>`).join('');
+    <button class="b-kirmizi" style="padding:6px 10px" onclick="alanSil(${i})">🗑</button></div>`).join('') || '<div class="alt" style="margin-top:8px">Hiç alan yok.</div>';
 }
 function alanGoster(i,acik){ const a=alanlarDuzenle()[i]; if(acik) delete a.gizli; else a.gizli=true; kaydet(); bildir(acik?'Alan gösteriliyor':'Alan gizlendi'); }
 function alanAd(i,ad){ ad=ad.trim(); if(!ad){ cizAlanAyar(); return; } alanlarDuzenle()[i].ad=ad; kaydet(); bildir('📇 Kaydedildi'); }
@@ -1882,7 +1886,23 @@ function alanSil(i){
   const l=alanlarDuzenle(), a=l[i], n=veri.kisiler.filter(k=>k.ek && k.ek[a.id]).length;
   if(!confirm('"'+a.ad+'" alanı silinsin mi?'+(n?'\n'+n+' kişideki bu bilgi de silinecek.':''))) return;
   l.splice(i,1); veri.kisiler.forEach(k=>{ if(k.ek && a.id in k.ek){ delete k.ek[a.id]; if(!Object.keys(k.ek).length) delete k.ek; } });
-  kaydet(); cizAlanAyar(); bildir('🗑 Alan silindi');
+  kaydet(); cizAlanAyar(); bildir('🗑 "'+a.ad+'" silindi');
+}
+function alanlarGeriGetir(){
+  const l=alanlarDuzenle(), eksik=VARSAYILAN_ALANLAR.filter(v=>!l.some(a=>a.id===v.id));
+  if(!eksik.length){ bildir('Silinmiş hazır alan yok'); return; }
+  eksik.forEach(v=>l.push({...v}));
+  const sira=a=>{ const i=VARSAYILAN_ALANLAR.findIndex(v=>v.id===a.id); return i<0 ? 1000+l.indexOf(a) : i; }; // hazır alanlar eski yerine, kendi alanların sona
+  l.sort((x,y)=>sira(x)-sira(y)); kaydet(); cizAlanAyar(); bildir('↺ '+eksik.length+' alan geri geldi: '+eksik.map(a=>a.ad).join(', '),4000);
+}
+// Ayarlar zaten değiştikçe kaydedilir; bu buton hemen kaydeder, Drive'a gönderir ve sonucu söyler
+async function ayarlarKaydet(){
+  const a=document.activeElement; if(a && a.blur) a.blur(); // yazılmakta olan alan adı da kaydedilsin
+  kaydet();
+  if(!veri.driveBagli){ bildir('💾 Ayarlar kaydedildi ✓'); return; }
+  bildir('💾 Kaydediliyor...',8000);
+  try{ if(!tokenUygun()) await tokenAl(); await driveYedekle(false); }catch(e){}
+  bildir(sonDurum==='kaydedildi' ? '💾 Ayarlar kaydedildi ve Drive\'a yedeklendi ✓' : '💾 Bu cihaza kaydedildi. Drive\'a bağlantı gelince gönderilecek.',4000);
 }
 
 /* ================== DİĞER ================== */
