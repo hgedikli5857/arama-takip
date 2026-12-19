@@ -1121,12 +1121,13 @@ function googleKisiCoz(p){
   const tel=cep ? (cep.value||cep.canonicalForm||'') : '';
   const b=((p.birthdays||[]).find(x=>x.date)||{}).date; let dogum=null;
   if(b && b.month && b.day) dogum=(b.year||1904)+'-'+String(b.month).padStart(2,'0')+'-'+String(b.day).padStart(2,'0');
-  return {gid:p.resourceName, ad:ad.trim(), tel:tel.trim(), dogum};
+  const zaman=Math.max(0,...((p.metadata&&p.metadata.sources)||[]).map(x=>Date.parse(x.updateTime)||0));
+  return {gid:p.resourceName, ad:ad.trim(), tel:tel.trim(), dogum, zaman};
 }
 async function googleKisileriOku(){
   const l=[]; let sayfa='';
   do{
-    const r=await driveIstek('https://people.googleapis.com/v1/people/me/connections?personFields=names,phoneNumbers,birthdays&pageSize=1000&sortOrder=FIRST_NAME_ASCENDING'+(sayfa?'&pageToken='+encodeURIComponent(sayfa):''));
+    const r=await driveIstek('https://people.googleapis.com/v1/people/me/connections?personFields=names,phoneNumbers,birthdays,metadata&pageSize=1000&sortOrder=FIRST_NAME_ASCENDING'+(sayfa?'&pageToken='+encodeURIComponent(sayfa):''));
     const j=await r.json(); (j.connections||[]).forEach(p=>l.push(googleKisiCoz(p))); sayfa=j.nextPageToken||'';
   }while(sayfa);
   return l;
@@ -1136,7 +1137,12 @@ async function googleKisilerEsitle(elle){
   kisiSenkronCalisiyor=true;
   try{
     if(!tokenUygun()) await tokenAl();
-    const gl=await googleKisileriOku();
+    const hamListe=await googleKisileriOku();
+    // Aynı numaralı birden fazla Google kaydı varsa EN SON DEĞİŞTİRİLENİ al (rehberde yapılan son değişiklik kazanır)
+    const enYeni=new Map(), gl=[];
+    hamListe.forEach(g=>{ const t=telAnahtar(g.tel); if(!t){ gl.push(g); return; } const o=enYeni.get(t); if(!o || (g.zaman||0)>(o.zaman||0)) enYeni.set(t,g); });
+    gl.push(...enYeni.values());
+    const tutulanGid=new Set(gl.map(g=>g.gid));
     const gidMap=new Map(), telMap=new Map();
     veri.kisiler.forEach(k=>{ if(k.gid) gidMap.set(k.gid,k); const t=telAnahtar(k.tel); if(t && !telMap.has(t)) telMap.set(t,k); });
     const seviye = veri.ayar.kisiSenkronSeviye ?? 0, gorulen=new Set();
@@ -1144,7 +1150,8 @@ async function googleKisilerEsitle(elle){
     gl.forEach(g=>{
       if(!g.ad && !g.tel) return;
       const t=telAnahtar(g.tel);
-      let k=gidMap.get(g.gid) || (t && telMap.get(t) && !telMap.get(t).gid ? telMap.get(t) : null);
+      const tk=t && telMap.get(t);
+      let k=gidMap.get(g.gid) || (tk && (!tk.gid || !tutulanGid.has(tk.gid)) ? tk : null); // eski/kopya kayda bağlıysa yenisine bağla
       if(k){
         gorulen.add(k.id); let d=false;
         if(k.gid!==g.gid){ k.gid=g.gid; d=true; }
@@ -1161,7 +1168,7 @@ async function googleKisilerEsitle(elle){
     });
     veri.kisiler.forEach(k=>{ if(k.gid && !gorulen.has(k.id) && !k.rehberdeYok){ k.rehberdeYok=true; yok++; } });
     veri.ayar.kisiSenkronSon=Date.now();
-    veri.ayar.kisiSenkronOzet={yeni,guncel,yok,toplam:gl.length};
+    veri.ayar.kisiSenkronOzet={yeni,guncel,yok,toplam:hamListe.length};
     if(yeni||guncel||yok){ kaydet(); acikSayfayiYenile(); } else yerelYaz();
     if(elle || yeni || guncel || yok) bildir('🔄 Rehber eşitlendi: '+yeni+' yeni, '+guncel+' güncellendi'+(yok?', '+yok+' rehberde yok':''), 4000);
   }catch(e){
