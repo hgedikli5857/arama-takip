@@ -1324,9 +1324,9 @@ async function kisiSenkronAcKapa(acik){
   } else { veri.ayar.kisiSenkron=false; bildir('Rehber eşitlemesi kapatıldı'); }
   yerelYaz(); cizKisiSenkronAyar();
 }
-// Google Kişiler eşitlemesi tüm rehberi okuma izni ister (Google'ın "hassas" izni). Ekip üyelerine gösterilmez;
-// sadece yönetici hesabında kullanılabilir. Ekip kişileri "Telefon rehberinden seç" ya da dosyayla ekler (izin gerekmez).
-function kisiSenkronIzinli(){ const e=erisimOnbellek(); return !!(e && e.yonetici); }
+// Google Kişiler eşitlemesi herkese açık (isteğe bağlı). Google doğrulaması tamamlanana kadar açmadan önce uyarı gösterilir.
+// İleride sadece yöneticiye kısıtlamak gerekirse burayı değiştirmek yeterli.
+function kisiSenkronIzinli(){ return true; }
 function cizKisiSenkronAyar(){
   const kart=document.getElementById('kisiSenkronKart'); if(kart) kart.classList.toggle('gizli', !kisiSenkronIzinli());
   const c=document.getElementById('kisiSenkronAcik'); if(!c) return;
@@ -2035,7 +2035,6 @@ async function erisimKontrol(zorunlu){
     const j=await erisimIstek({islem:'kontrol'});
     const e={durum:j.durum, eposta:j.eposta, yonetici:!!j.yonetici, bekleyen:j.bekleyen||0, zaman:Date.now()};
     try{ localStorage.setItem(ERISIM_ANAHTAR,JSON.stringify(e)); }catch(_){}
-    if(!e.yonetici && veri.ayar.kisiSenkron){ veri.ayar.kisiSenkron=false; yerelYaz(); try{cizKisiSenkronAyar()}catch(_){} }
     if(e.yonetici && e.bekleyen) bildir('👥 '+e.bekleyen+' kişi uygulamaya erişim için onayını bekliyor (Ayarlar)',6000);
     cizYoneticiKart();
     return e;
