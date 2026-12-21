@@ -12,7 +12,7 @@
 </head>
 <body>
 <h1>Arama Takip – Gizlilik Politikası</h1>
-<p>Son güncelleme: 19 Aralık 2026</p>
+<p>Son güncelleme: 22 Aralık 2026</p>
 
 <h2>Uygulama ne yapar?</h2>
 <p>Arama Takip, kişilerinizi önem derecesine göre sınıflandırıp her gün kimi aramanız gerektiğini hatırlatan bir web uygulamasıdır.</p>
@@ -26,7 +26,12 @@
 
 <h2>Veriler nerede saklanır?</h2>
 <p>Tüm veriler <b>yalnızca sizin kendi Google Drive hesabınızdaki gizli uygulama klasöründe</b> (appDataFolder) saklanır. Hızlı açılış için cihazınızın tarayıcısında geçici bir kopya tutulur; çıkış yaptığınızda bu kopya silinir.</p>
-<p>Uygulamanın kendine ait bir sunucusu yoktur. Uygulama geliştiricisi dahil hiç kimse verilerinizi göremez.</p>
+<p>Kişileriniz, notlarınız ve arama geçmişiniz uygulamanın sunucusuna hiç gönderilmez. Uygulama geliştiricisi dahil hiç kimse bu verileri göremez.</p>
+<h2>Erişim (davet) sistemi</h2>
+<p>Arama Takip yalnızca uygulama yöneticisinin onayladığı kişiler tarafından kullanılabilir. Bunun için Google ile giriş yaptığınızda uygulama, giriş jetonunuzu erişim sunucusuna (Supabase, AB – Frankfurt) gönderir. Sunucu jetonun bu uygulamaya ait olduğunu Google'a sorarak doğrular ve Google hesabınızın <b>e-posta adresini ve görünen adını</b> öğrenir.</p>
+<p>Erişim listesinde yalnızca şunlar saklanır: e-posta adresiniz, görünen adınız, erişim durumunuz (bekliyor / onaylı / reddedildi / kapalı), istek, karar ve son giriş tarihleri. Bu bilgileri yalnızca uygulama yöneticisi görür ve yalnızca kimin uygulamayı kullanabileceğine karar vermek için kullanılır. Jetonunuz saklanmaz.</p>
+<p>Mevcut kullanıcıları otomatik tanımak için sunucu, ilk girişinizde Drive'ınızdaki gizli uygulama klasöründe Arama Takip yedeği olup olmadığına ve oluşturulma tarihine bakar; dosyanın içeriğini okumaz.</p>
+<p>Erişim kaydınızın silinmesini istiyorsanız aşağıdaki e-posta adresine yazabilirsiniz.</p>
 
 <h2>Google izinleri</h2>
 <p>Uygulama yalnızca <code>drive.appdata</code> iznini ister. Bu izin, uygulamanın Drive'ınızda sadece kendi oluşturduğu yedek dosyasını okuyup yazmasına olanak tanır. Drive'ınızdaki diğer dosyalarınıza erişemez.</p>

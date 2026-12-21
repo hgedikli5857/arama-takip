@@ -120,6 +120,19 @@
   <p class="alt" style="font-size:15px;max-width:320px">Kimi ne zaman araman gerektiğini her gün söyler. Bilgilerin kendi Google Drive'ında saklanır.</p>
   <button class="b-ana" style="margin-top:24px;padding:14px 22px;font-size:16px" onclick="girisYap()">Google ile giriş yap</button>
   <p id="girisHata" class="alt" style="margin-top:12px;color:var(--kirmizi)"></p>
+  <div class="alt" style="max-width:330px;margin-top:18px;font-size:13px;line-height:1.5;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;text-align:left">
+    🔒 <b>Google neden izin istiyor?</b><br>Kişilerini <b>kendi Google Drive'ındaki gizli bir uygulama klasörüne</b> yedeklemek için; telefonun değişse de kaybolmasın diye. Uygulama Drive'ındaki diğer dosyalarını, fotoğraflarını, e-postalarını <b>göremez</b>. Kişilerin bize gönderilmez.
+  </div>
+  <p class="alt" style="margin-top:10px;font-size:13px"><a href="gizlilik.html" style="color:var(--ana)">Gizlilik Politikası</a> · <a href="sartlar.html" style="color:var(--ana)">Kullanım Şartları</a></p>
+</div>
+<div id="bekleme" style="position:fixed;inset:0;background:var(--zemin);z-index:16;display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center">
+  <div style="font-size:56px">⏳</div>
+  <h2 style="margin:10px 0 6px" id="beklemeBaslik">Onay bekleniyor</h2>
+  <p class="alt" style="font-size:15px;max-width:330px" id="beklemeMetin"></p>
+  <div class="butonlar" style="justify-content:center;margin-top:18px">
+    <button class="b-ana" onclick="erisimTekrarDene()">🔄 Tekrar kontrol et</button>
+    <button class="b-gri" onclick="erisimCikis()">Başka hesapla gir</button>
+  </div>
 </div>
 
 <main>
@@ -180,6 +193,14 @@
 
   <!-- AYARLAR -->
   <section id="s-ayarlar" class="gizli">
+    <div class="kart gizli" id="yoneticiKart">
+      <b>👥 Erişim istekleri (yönetici)</b>
+      <div class="alt" style="margin-top:4px">Uygulamayı sadece senin onayladığın kişiler kullanabilir. Yeni biri giriş yapınca burada "bekliyor" olarak görünür.</div>
+      <div style="display:flex;gap:8px;margin-top:10px"><input id="yeniErisim" type="email" placeholder="ornek@gmail.com" style="flex:1"><button class="b-ana" onclick="erisimEkle()">+ Ekle</button></div>
+      <div class="alt" style="margin-top:4px">Önceden eklediğin e-posta, ilk girişte onay beklemeden uygulamaya girer.</div>
+      <div id="erisimListe" style="margin-top:10px"></div>
+    </div>
+
     <div class="kart">
       <b>☁️ Hesap ve Drive</b>
       <div id="driveDurum" class="alt" style="margin-top:6px"></div>
@@ -692,6 +713,7 @@ function cizAyarlar(){
   document.getElementById('rehberSecKutu').classList.toggle('gizli', rehberYok || !('contacts' in navigator && 'select' in (navigator.contacts||{})));
   const sv=document.getElementById('iceSeviye'); if(!sv.options.length){ sv.innerHTML=SECENEKLER.map(i=>`<option value="${i}" ${i===2?'selected':''}>${yildizYaz(i)}</option>`).join(''); }
   cizEtiketAyar(); cizSablonAyar(); cizEtkinlikAyar(); cizKisiSenkronAyar(); cizAlanAyar(); cizOzelGunAyar();
+  cizYoneticiKart(); if(!document.getElementById('yoneticiKart').classList.contains('gizli')) erisimListeGetir();
   const s = veri.ayar.siklik;
   document.getElementById('sikliklar').innerHTML = SEVIYELER.map(y=>
     `<label>Seviye ${y} — <span class="yildiz">${yildizYaz(y)}</span></label><input type="number" min="1" id="sik${y}" value="${s[y]}" onchange="ayarKaydet()">`).join('');
@@ -1007,7 +1029,7 @@ function tokenAl(){
       client_id: CLIENT_ID, scope: DRIVE_KAPSAM + (veri.ayar.takvim ? ' '+TAKVIM_KAPSAM : '') + (veri.ayar.kisiSenkron ? ' '+KISI_KAPSAM : ''), include_granted_scopes: true, login_hint: kayitliEposta()||undefined,
       callback: (c)=>{ tokenIsteniyor=false; if(c.error) return red(new Error(c.error)); if(!(c.scope||'').includes('drive.appdata')){ veri.driveBagli=false; return red(new Error('Drive izni verilmedi. Tekrar "Google ile giriş yap"a bas ve Google penceresinde "Google Drive uygulama verileri" kutusunu işaretle.')); } if(veri.ayar.takvim && !(c.scope||'').includes('calendar.app.created')) return red(new Error('Takvim izni verilmedi'));
       if(veri.ayar.kisiSenkron && !(c.scope||'').includes('contacts.readonly')) return red(new Error('Kişiler izni verilmedi (giriş ekranında kişiler kutusunu işaretle)'));
-      token=c.access_token; tokenBitis=Date.now()+c.expires_in*1000; tokenKapsam=c.scope||''; try{localStorage.setItem(TOKEN_ANAHTAR,JSON.stringify({token,tokenBitis,tokenKapsam}))}catch(e){} coz(token); epostaKaydet(); },
+      token=c.access_token; tokenBitis=Date.now()+c.expires_in*1000; tokenKapsam=c.scope||''; try{localStorage.setItem(TOKEN_ANAHTAR,JSON.stringify({token,tokenBitis,tokenKapsam}))}catch(e){} coz(token); epostaKaydet(); oturumErisimKontrol(); },
       error_callback: (e)=>{ tokenIsteniyor=false; red(new Error(e.type==='popup_closed'?'Giriş penceresi kapatıldı':(e.type||'giriş iptal'))); }
     });
     tokenIsteniyor=true;
@@ -1107,6 +1129,8 @@ async function girisYap(){
   document.getElementById('girisHata').textContent='';
   try{
     await tokenAl();
+    const e=await erisimKontrol(true);
+    if(e.durum!=='onayli'){ beklemeGoster(e); return; }
     veri.driveBagli=true;
     await senkronize();
     document.getElementById('giris').style.display='none';
@@ -1155,7 +1179,7 @@ function cikisYap(){
   const kaydedilmemis = (veri.guncelleme||0) > (veri.sonYedek||0);
   if(!confirm((kaydedilmemis?'⚠️ Son değişiklikler henüz Drive\'a kaydedilmedi!\n\n':'')+'Çıkış yapılsın mı? Bu telefondaki kopya silinir, verilerin Drive\'da kalır.')) return;
   if(token && window.google) google.accounts.oauth2.revoke(token,()=>{});
-  token=null; localStorage.removeItem(ANAHTAR); localStorage.removeItem(TOKEN_ANAHTAR); localStorage.removeItem(EPOSTA_ANAHTAR); location.reload();
+  token=null; localStorage.removeItem(ANAHTAR); localStorage.removeItem(TOKEN_ANAHTAR); localStorage.removeItem(EPOSTA_ANAHTAR); localStorage.removeItem(ERISIM_ANAHTAR); location.reload();
 }
 // Durum: başlıkta küçük bir yazı
 let sonDurum='kaydedildi';
@@ -1288,6 +1312,7 @@ async function googleKisilerEsitle(elle){
   }finally{ kisiSenkronCalisiyor=false; cizKisiSenkronAyar(); }
 }
 async function kisiSenkronAcKapa(acik){
+  if(acik && !veri.ayar.kisiSenkron && !hassasUyari('Google Kişiler eşitlemesi')){ cizKisiSenkronAyar(); return; }
   if(acik){
     veri.ayar.kisiSenkron=true; if(veri.ayar.kisiSenkronSeviye===undefined) veri.ayar.kisiSenkronSeviye=0;
     try{ await tokenAl(); await googleKisilerEsitle(true); }
@@ -1422,6 +1447,7 @@ async function takvimSenkron(elle){
 let takvimZamanlayici=null;
 function takvimPlanla(){ if(!takvimGerekli()) return; clearTimeout(takvimZamanlayici); takvimZamanlayici=setTimeout(()=>takvimSenkron(false),3000); }
 async function takvimAcKapa(acik){
+  if(acik && !veri.ayar.takvim && !hassasUyari('Google Takvim')){ cizTakvimAyar(); return; }
   if(acik){
     veri.ayar.takvim=true;
     try{ await tokenAl(); await takvimSenkron(true); kaydet(); }
@@ -1982,6 +2008,105 @@ async function ayarlarKaydet(){
 }
 
 /* ================== DİĞER ================== */
+/* --- Erişim (onay) sistemi ---
+   Uygulamayı sadece yöneticinin onayladığı Google hesapları kullanabilir. Onay listesi sunucuda (Supabase) tutulur,
+   Google jetonu orada Google'a sorularak doğrulanır. Kişiler ve notlar yine sadece kullanıcının kendi Drive'ındadır. */
+const ERISIM_URL='https://dpiuyhwjvagezsuhgqxp.supabase.co/functions/v1/arama-erisim';
+const ERISIM_ANAHTAR='aramaTakip_erisim';
+function erisimOnbellek(){ try{ return JSON.parse(localStorage.getItem(ERISIM_ANAHTAR)||'null'); }catch(e){ return null; } }
+async function erisimIstek(govde){
+  const r=await fetch(ERISIM_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...govde, token})});
+  let j={}; try{ j=await r.json(); }catch(e){}
+  if(r.status===401){ token=null; tokenKapsam=''; try{localStorage.removeItem(TOKEN_ANAHTAR)}catch(e){} throw new Error('oturum'); }
+  if(!r.ok) throw new Error(j.hata||('sunucu '+r.status));
+  return j;
+}
+// zorunlu=true: sunucuya ulaşılamazsa hata ver (ilk giriş). false: önbellekteki onay geçerli sayılır (internet yokken çalışsın)
+async function erisimKontrol(zorunlu){
+  try{
+    const j=await erisimIstek({islem:'kontrol'});
+    const e={durum:j.durum, eposta:j.eposta, yonetici:!!j.yonetici, bekleyen:j.bekleyen||0, zaman:Date.now()};
+    try{ localStorage.setItem(ERISIM_ANAHTAR,JSON.stringify(e)); }catch(_){}
+    if(e.yonetici && e.bekleyen) bildir('👥 '+e.bekleyen+' kişi uygulamaya erişim için onayını bekliyor (Ayarlar)',6000);
+    cizYoneticiKart();
+    return e;
+  }catch(err){
+    const o=erisimOnbellek();
+    if(!zorunlu && o) return o;
+    if(err.message==='oturum') throw new Error('Oturum doğrulanamadı, tekrar giriş yap');
+    throw new Error('Erişim kontrol edilemedi (internet bağlantını kontrol et)');
+  }
+}
+function beklemeGoster(e){
+  const b=document.getElementById('bekleme'), red=e.durum==='reddedildi'||e.durum==='kapali';
+  document.getElementById('beklemeBaslik').textContent = red ? 'Erişim yok' : 'Onay bekleniyor';
+  document.getElementById('beklemeMetin').innerHTML = red
+    ? '<b>'+guvenli(e.eposta||'')+'</b> hesabının bu uygulamayı kullanma izni yok. Uygulamayı sana öneren kişiyle görüş.'
+    : 'Giriş isteğin alındı: <b>'+guvenli(e.eposta||'')+'</b><br><br>Bu uygulama sadece davetle kullanılıyor. Uygulamayı sana öneren kişi onayladığında buradan <b>Tekrar kontrol et</b>\'e basman yeterli.';
+  b.style.display='flex';
+}
+async function erisimTekrarDene(){
+  try{ await tokenAl(); const e=await erisimKontrol(true);
+    if(e.durum==='onayli'){ document.getElementById('bekleme').style.display='none'; bildir('✅ Onaylandı, hoş geldin!'); if(!veri.driveBagli) girisYap(); else senkronize().then(()=>cizBugun()).catch(()=>{}); }
+    else { beklemeGoster(e); bildir('Henüz onaylanmadı'); }
+  }catch(err){ bildir(err.message,4000); }
+}
+function erisimCikis(){
+  if(token && window.google) google.accounts.oauth2.revoke(token,()=>{});
+  token=null; try{ localStorage.removeItem(TOKEN_ANAHTAR); localStorage.removeItem(EPOSTA_ANAHTAR); localStorage.removeItem(ERISIM_ANAHTAR); if(!veri.kisiler.length) localStorage.removeItem(ANAHTAR); }catch(e){}
+  location.reload();
+}
+// --- Yönetici: erişim istekleri ---
+let erisimListesi=null;
+function cizYoneticiKart(){
+  const k=document.getElementById('yoneticiKart'); if(!k) return;
+  const e=erisimOnbellek(); k.classList.toggle('gizli', !(e && e.yonetici));
+}
+async function erisimListeGetir(){
+  const el=document.getElementById('erisimListe'); if(!el) return;
+  const e=erisimOnbellek(); if(!(e && e.yonetici)) return;
+  el.innerHTML='<div class="alt">Yükleniyor...</div>';
+  try{ await tokenAl(); const j=await erisimIstek({islem:'liste'}); erisimListesi=j.liste||[]; erisimListeCiz(); }
+  catch(err){ el.innerHTML='<div class="alt" style="color:var(--kirmizi)">Liste alınamadı: '+guvenli(err.message)+'</div>'; }
+}
+function erisimListeCiz(){
+  const el=document.getElementById('erisimListe'); if(!el || !erisimListesi) return;
+  const ad={bekliyor:'⏳ Bekliyor',onayli:'✅ Onaylı',reddedildi:'⛔ Reddedildi',kapali:'🚫 Erişimi kapatıldı'};
+  const sira={bekliyor:0,onayli:1,kapali:2,reddedildi:3};
+  const l=[...erisimListesi].sort((a,b)=>(sira[a.durum]-sira[b.durum]) || String(b.istek_zamani).localeCompare(String(a.istek_zamani)));
+  if(!l.length){ el.innerHTML='<div class="alt">Henüz kimse yok.</div>'; return; }
+  const ben=(erisimOnbellek()||{}).eposta;
+  el.innerHTML=l.map(x=>{
+    const ep=guvenli(x.eposta), q=JSON.stringify(x.eposta).replace(/"/g,'&quot;');
+    const btn = x.eposta===ben ? '<span class="alt">(sen)</span>'
+      : x.durum==='onayli' ? `<button class="b-gri" onclick="erisimKarar(${q},'kapali')">Erişimi kapat</button>`
+      : `<button class="b-ana" onclick="erisimKarar(${q},'onayli')">Onayla</button>`+(x.durum==='bekliyor'?` <button class="b-gri" onclick="erisimKarar(${q},'reddedildi')">Reddet</button>`:'');
+    return `<div class="kisi" style="padding:8px 0;border-top:1px solid #e2e8f0;align-items:center;gap:8px"><div style="min-width:0"><b style="word-break:break-all">${guvenli(x.ad||x.eposta)}</b><div class="alt" style="word-break:break-all">${x.ad?ep+' • ':''}${ad[x.durum]||x.durum}${x.son_giris?' • son giriş '+new Date(x.son_giris).toLocaleDateString('tr-TR'):''}</div></div><div style="flex-shrink:0">${btn}</div></div>`;
+  }).join('');
+}
+async function erisimKarar(eposta,durum){
+  if(durum==='kapali' && !confirm(eposta+' artık uygulamayı açamayacak. Emin misin?')) return;
+  try{ await tokenAl(); await erisimIstek({islem:'karar',hedef:eposta,durum}); bildir(durum==='onayli'?'✅ Onaylandı':'Kaydedildi'); erisimListeGetir(); }
+  catch(err){ bildir('Kaydedilemedi: '+err.message,4000); }
+}
+async function erisimEkle(){
+  const i=document.getElementById('yeniErisim'), v=i.value.trim().toLowerCase();
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){ bildir('Geçerli bir e-posta yaz'); return; }
+  try{ await tokenAl(); await erisimIstek({islem:'ekle',hedef:v}); i.value=''; bildir('✅ '+v+' eklendi'); erisimListeGetir(); }
+  catch(err){ bildir('Eklenemedi: '+err.message,4000); }
+}
+// Google Kişiler ve Takvim izinleri Google tarafından henüz doğrulanmadı: açmadan önce kullanıcıyı uyar
+// Oturum açıldığında (sessiz yenileme dahil) her açılışta bir kez erişimi doğrula
+let erisimOturumda=false;
+function oturumErisimKontrol(){
+  if(erisimOturumda || !veri.driveBagli) return; erisimOturumda=true;
+  erisimKontrol(false).then(e=>{ if(e.durum!=='onayli') beklemeGoster(e); }).catch(()=>{ erisimOturumda=false; });
+}
+const HASSAS_DOGRULANDI=false;
+function hassasUyari(ne){
+  if(HASSAS_DOGRULANDI) return true;
+  return confirm(ne+' için Google ek izin isteyecek.\n\nGoogle bu izin henüz doğrulanmadığı için "Google bu uygulamayı doğrulamadı" uyarısı gösterebilir. Devam etmek için o ekranda "Gelişmiş" → "Arama Takip\'e git"e dokun.\n\nDevam edilsin mi?');
+}
 function bildir(m,sure){ const b=document.getElementById('bildirim'); b.textContent=m; b.style.display=m?'block':'none'; clearTimeout(b._t); b._t=setTimeout(()=>b.style.display='none',sure||2500); }
 document.getElementById('ara').addEventListener('input',()=>{ kisiLimit=100; cizKisiler(); });
 // Gün değişince "bugün arananlar" bayrağını temizle
@@ -1994,6 +2119,8 @@ anlikAl(); // değişiklik takibi için başlangıç durumu
 // Daha önce giriş yapıldıysa giriş ekranını gösterme
 if(veri.driveBagli){
   document.getElementById('giris').style.display='none';
+  { const e=erisimOnbellek(); if(e && e.durum!=='onayli') beklemeGoster(e); }
+  if(tokenGecerli()) oturumErisimKontrol();
   cizBugun();
   if(tokenUygun()) senkronize().then(()=>{ cizBugun(); epostaKaydet(); if(kisiSenkronGerekli()) googleKisilerEsitle(false); if(takvimGerekli()) takvimSenkron(false); }).catch(()=>durumYaz('hata')); else durumYaz('oturum');
 } else cizBugun();
