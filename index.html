@@ -154,6 +154,7 @@
     <div class="satir" style="margin-bottom:10px">
       <input id="ara" placeholder="🔍 Kişi ara...">
       <button class="b-gri" id="topluBtn" onclick="topluModAc()">☑️ Seç</button>
+      <button class="b-acik gizli" id="rehberSecUst" onclick="rehberdenSec()" title="Telefon rehberinden seç">📱 Rehber</button>
       <button class="b-ana" onclick="kisiFormu()">+ Ekle</button>
     </div>
     <div id="etiketFiltre" style="margin-bottom:10px"></div>
@@ -221,7 +222,7 @@
       </div>
     </div>
 
-    <div class="kart">
+    <div class="kart gizli" id="kisiSenkronKart">
       <div class="kisi"><b>🔄 Google Kişiler eşitlemesi</b><input type="checkbox" id="kisiSenkronAcik" style="width:auto;transform:scale(1.4)" onchange="kisiSenkronAcKapa(this.checked)"></div>
       <p class="alt">Telefon rehberin Google hesabına yedekleniyorsa, rehbere eklediğin ya da değiştirdiğin kişiler uygulamaya kendiliğinden gelir. Rehberi tekrar yüklemene gerek kalmaz. Notların, etiketlerin ve geçmişin korunur.</p>
       <div class="alt" id="kisiSenkronDurum" style="margin-top:6px"></div>
@@ -710,7 +711,7 @@ function plandanCikar(id){
 }
 function cizAyarlar(){
   let rehberYok=false; try{ rehberYok=localStorage.getItem('aramaTakip_rehberYok')==='1'; }catch(_){}
-  document.getElementById('rehberSecKutu').classList.toggle('gizli', rehberYok || !('contacts' in navigator && 'select' in (navigator.contacts||{})));
+  document.getElementById('rehberSecKutu').classList.toggle('gizli', rehberYok || !rehberSeciciVar());
   const sv=document.getElementById('iceSeviye'); if(!sv.options.length){ sv.innerHTML=SECENEKLER.map(i=>`<option value="${i}" ${i===2?'selected':''}>${yildizYaz(i)}</option>`).join(''); }
   cizEtiketAyar(); cizSablonAyar(); cizEtkinlikAyar(); cizKisiSenkronAyar(); cizAlanAyar(); cizOzelGunAyar();
   cizYoneticiKart(); if(!document.getElementById('yoneticiKart').classList.contains('gizli')) erisimListeGetir();
@@ -878,6 +879,9 @@ function kisileriEkle(yeni,seviye){
       +'\n\nGünlük arama sayısı: yaklaşık '+gunlukKota()+' kişi.\nÖnemli kişilerin sıklığını Kişiler sekmesinden değiştirebilirsin.');
 }
 // Android Chrome: dosya olmadan doğrudan telefon rehberinden kişi seçme
+// Telefonun kendi rehber penceresi (Android Chrome/Edge): kullanıcı sadece seçtiği kişileri paylaşır, Google izni gerekmez
+function rehberSeciciVar(){ return 'contacts' in navigator && 'select' in (navigator.contacts||{}); }
+function rehberUstButon(){ let yok=false; try{ yok=localStorage.getItem('aramaTakip_rehberYok')==='1'; }catch(_){} const b=document.getElementById('rehberSecUst'); if(b) b.classList.toggle('gizli', yok || !rehberSeciciVar()); }
 async function rehberdenSec(){
   try{
     const secilen=await navigator.contacts.select(['name','tel'],{multiple:true});
@@ -889,7 +893,7 @@ async function rehberdenSec(){
     kisileriEkle(yeni, (v=>isNaN(v)?2:v)(parseInt(document.getElementById('iceSeviye').value)));
   }catch(e){
     try{ localStorage.setItem('aramaTakip_rehberYok','1'); }catch(_){}
-    document.getElementById('rehberSecKutu').classList.add('gizli');
+    document.getElementById('rehberSecKutu').classList.add('gizli'); rehberUstButon();
     alert('Bu tarayıcı telefon rehberini açamıyor.\n\nGoogle Chrome ile açarsan bu buton çalışır. Ya da aşağıdaki "Dosya Seç" ile rehber dosyasını (.vcf) yükleyebilirsin.');
   }
 }
@@ -1020,15 +1024,15 @@ async function epostaKaydet(){
 try{ const t=JSON.parse(localStorage.getItem(TOKEN_ANAHTAR)); if(t && t.tokenBitis>Date.now()){ token=t.token; tokenBitis=t.tokenBitis; tokenKapsam=t.tokenKapsam||''; } }catch(e){}
 
 function tokenGecerli(){ return token && Date.now() < tokenBitis-60000; }
-function tokenUygun(){ return tokenGecerli() && tokenKapsam.includes('drive.appdata') && (!veri.ayar.takvim || tokenKapsam.includes('calendar.app.created')) && (!veri.ayar.kisiSenkron || tokenKapsam.includes('contacts.readonly')); }
+function tokenUygun(){ return tokenGecerli() && tokenKapsam.includes('drive.appdata') && (!veri.ayar.takvim || tokenKapsam.includes('calendar.app.created')) && (!(veri.ayar.kisiSenkron && kisiSenkronIzinli()) || tokenKapsam.includes('contacts.readonly')); }
 function tokenAl(){
   return new Promise((coz,red)=>{
     if(!(window.google && google.accounts && google.accounts.oauth2)) return red(new Error('Google yüklenemedi, internetini kontrol et'));
     if(tokenUygun()) return coz(token);
     const istemci = google.accounts.oauth2.initTokenClient({
-      client_id: CLIENT_ID, scope: DRIVE_KAPSAM + (veri.ayar.takvim ? ' '+TAKVIM_KAPSAM : '') + (veri.ayar.kisiSenkron ? ' '+KISI_KAPSAM : ''), include_granted_scopes: true, login_hint: kayitliEposta()||undefined,
+      client_id: CLIENT_ID, scope: DRIVE_KAPSAM + (veri.ayar.takvim ? ' '+TAKVIM_KAPSAM : '') + (veri.ayar.kisiSenkron && kisiSenkronIzinli() ? ' '+KISI_KAPSAM : ''), include_granted_scopes: true, login_hint: kayitliEposta()||undefined,
       callback: (c)=>{ tokenIsteniyor=false; if(c.error) return red(new Error(c.error)); if(!(c.scope||'').includes('drive.appdata')){ veri.driveBagli=false; return red(new Error('Drive izni verilmedi. Tekrar "Google ile giriş yap"a bas ve Google penceresinde "Google Drive uygulama verileri" kutusunu işaretle.')); } if(veri.ayar.takvim && !(c.scope||'').includes('calendar.app.created')) return red(new Error('Takvim izni verilmedi'));
-      if(veri.ayar.kisiSenkron && !(c.scope||'').includes('contacts.readonly')) return red(new Error('Kişiler izni verilmedi (giriş ekranında kişiler kutusunu işaretle)'));
+      if(veri.ayar.kisiSenkron && kisiSenkronIzinli() && !(c.scope||'').includes('contacts.readonly')) return red(new Error('Kişiler izni verilmedi (giriş ekranında kişiler kutusunu işaretle)'));
       token=c.access_token; tokenBitis=Date.now()+c.expires_in*1000; tokenKapsam=c.scope||''; try{localStorage.setItem(TOKEN_ANAHTAR,JSON.stringify({token,tokenBitis,tokenKapsam}))}catch(e){} coz(token); epostaKaydet(); oturumErisimKontrol(); },
       error_callback: (e)=>{ tokenIsteniyor=false; red(new Error(e.type==='popup_closed'?'Giriş penceresi kapatıldı':(e.type||'giriş iptal'))); }
     });
@@ -1320,7 +1324,11 @@ async function kisiSenkronAcKapa(acik){
   } else { veri.ayar.kisiSenkron=false; bildir('Rehber eşitlemesi kapatıldı'); }
   yerelYaz(); cizKisiSenkronAyar();
 }
+// Google Kişiler eşitlemesi tüm rehberi okuma izni ister (Google'ın "hassas" izni). Ekip üyelerine gösterilmez;
+// sadece yönetici hesabında kullanılabilir. Ekip kişileri "Telefon rehberinden seç" ya da dosyayla ekler (izin gerekmez).
+function kisiSenkronIzinli(){ const e=erisimOnbellek(); return !!(e && e.yonetici); }
 function cizKisiSenkronAyar(){
+  const kart=document.getElementById('kisiSenkronKart'); if(kart) kart.classList.toggle('gizli', !kisiSenkronIzinli());
   const c=document.getElementById('kisiSenkronAcik'); if(!c) return;
   c.checked=!!veri.ayar.kisiSenkron;
   document.getElementById('kisiSenkronDetay').classList.toggle('gizli',!veri.ayar.kisiSenkron);
@@ -1331,7 +1339,7 @@ function cizKisiSenkronAyar(){
     'Son eşitleme: '+(veri.ayar.kisiSenkronSon? new Date(veri.ayar.kisiSenkronSon).toLocaleString('tr-TR') : 'henüz yok')+(o?' • rehberde '+o.toplam+' kişi':'');
 }
 // Uygulama açılınca / öne gelince en fazla 30 dakikada bir rehberi kontrol et
-function kisiSenkronGerekli(){ return veri.ayar.kisiSenkron && tokenUygun() && (Date.now()-(veri.ayar.kisiSenkronSon||0) > 30*60000); }
+function kisiSenkronGerekli(){ return veri.ayar.kisiSenkron && kisiSenkronIzinli() && tokenUygun() && (Date.now()-(veri.ayar.kisiSenkronSon||0) > 30*60000); }
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && kisiSenkronGerekli()) googleKisilerEsitle(false); });
 const GUN_SAYISI=14;
 
@@ -2013,7 +2021,7 @@ async function ayarlarKaydet(){
    Google jetonu orada Google'a sorularak doğrulanır. Kişiler ve notlar yine sadece kullanıcının kendi Drive'ındadır. */
 const ERISIM_URL='https://dpiuyhwjvagezsuhgqxp.supabase.co/functions/v1/arama-erisim';
 const ERISIM_ANAHTAR='aramaTakip_erisim';
-function erisimOnbellek(){ try{ return JSON.parse(localStorage.getItem(ERISIM_ANAHTAR)||'null'); }catch(e){ return null; } }
+function erisimOnbellek(){ try{ return JSON.parse(localStorage.getItem('aramaTakip_erisim')||'null'); }catch(e){ return null; } }
 async function erisimIstek(govde){
   const r=await fetch(ERISIM_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...govde, token})});
   let j={}; try{ j=await r.json(); }catch(e){}
@@ -2027,6 +2035,7 @@ async function erisimKontrol(zorunlu){
     const j=await erisimIstek({islem:'kontrol'});
     const e={durum:j.durum, eposta:j.eposta, yonetici:!!j.yonetici, bekleyen:j.bekleyen||0, zaman:Date.now()};
     try{ localStorage.setItem(ERISIM_ANAHTAR,JSON.stringify(e)); }catch(_){}
+    if(!e.yonetici && veri.ayar.kisiSenkron){ veri.ayar.kisiSenkron=false; yerelYaz(); try{cizKisiSenkronAyar()}catch(_){} }
     if(e.yonetici && e.bekleyen) bildir('👥 '+e.bekleyen+' kişi uygulamaya erişim için onayını bekliyor (Ayarlar)',6000);
     cizYoneticiKart();
     return e;
@@ -2116,6 +2125,7 @@ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); 
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) cizBugun(); });
 anlikAl(); // değişiklik takibi için başlangıç durumu
+rehberUstButon();
 // Daha önce giriş yapıldıysa giriş ekranını gösterme
 if(veri.driveBagli){
   document.getElementById('giris').style.display='none';
