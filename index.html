@@ -36,6 +36,12 @@
   .b-gri{background:#e2e8f0;color:var(--yazi)}
   .b-kirmizi{background:#fee2e2;color:var(--kirmizi)}
   .tam{width:100%}
+  header{position:relative}
+  #yoneticiBtn{position:absolute;right:12px;top:calc(14px + env(safe-area-inset-top));background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:22px;padding:8px 14px;font-size:14px;font-weight:600;min-height:40px}
+  .rozet{display:inline-block;min-width:20px;padding:1px 6px;border-radius:10px;background:#dc2626;color:#fff;font-size:12px;font-weight:700;margin-left:4px;text-align:center}
+  .efiltre{display:flex;gap:6px;overflow-x:auto;margin:10px 0}
+  .efiltre button{flex-shrink:0;border-radius:20px;padding:8px 12px;font-size:14px;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
+  .efiltre button.aktif{background:var(--ana);color:#fff;border-color:var(--ana)}
   nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;border-top:1px solid #e2e8f0;padding-bottom:env(safe-area-inset-bottom)}
   nav button{flex:1;background:none;border-radius:0;padding:10px 2px;font-size:11px;color:var(--gri)}
   nav button.aktif{color:var(--ana)}
@@ -108,6 +114,7 @@
 </head>
 <body>
 <header>
+  <button id="yoneticiBtn" class="gizli" onclick="sayfa('yonetici')" aria-label="Ekip erişim istekleri">👥 Ekip<span id="yoneticiRozet"></span></button>
   <h1>📞 Arama Takip</h1>
   <p id="ustBilgi">Hâl hatır sormayı unutma</p>
 </header>
@@ -193,13 +200,22 @@
   </section>
 
   <!-- AYARLAR -->
+  <section id="s-yonetici" class="gizli">
+    <div class="kisi" style="margin-bottom:6px"><button class="b-gri" onclick="sayfa('ayarlar')">‹ Geri</button><b style="font-size:18px">👥 Ekip erişimi</b><span></span></div>
+    <div class="kart">
+      <b>Davet et</b>
+      <div style="display:flex;gap:8px;margin-top:8px"><input id="yeniErisim" type="email" placeholder="ornek@gmail.com" style="flex:1;min-width:0"><button class="b-ana" onclick="erisimEkle()">+ Ekle</button></div>
+      <div class="alt" style="margin-top:4px">Eklediğin e-posta ilk girişte onay beklemeden uygulamaya girer.</div>
+    </div>
+    <div class="efiltre" id="erisimFiltre"></div>
+    <input id="erisimAra" type="search" placeholder="🔍 İsim ya da e-posta ara..." oninput="erisimListeCiz()" style="width:100%;margin-bottom:8px">
+    <div class="kart" id="erisimListe"></div>
+  </section>
+
   <section id="s-ayarlar" class="gizli">
-    <div class="kart gizli" id="yoneticiKart">
-      <b>👥 Erişim istekleri (yönetici)</b>
-      <div class="alt" style="margin-top:4px">Uygulamayı sadece senin onayladığın kişiler kullanabilir. Yeni biri giriş yapınca burada "bekliyor" olarak görünür.</div>
-      <div style="display:flex;gap:8px;margin-top:10px"><input id="yeniErisim" type="email" placeholder="ornek@gmail.com" style="flex:1"><button class="b-ana" onclick="erisimEkle()">+ Ekle</button></div>
-      <div class="alt" style="margin-top:4px">Önceden eklediğin e-posta, ilk girişte onay beklemeden uygulamaya girer.</div>
-      <div id="erisimListe" style="margin-top:10px"></div>
+    <div class="kart gizli" id="yoneticiKart" style="cursor:pointer" onclick="sayfa('yonetici')">
+      <div class="kisi"><b>👥 Ekip erişimi<span id="yoneticiRozet2"></span></b><span class="alt">Aç ›</span></div>
+      <div class="alt" style="margin-top:4px">Erişim istekleri, onaylı kişiler ve davetler ayrı sayfada.</div>
     </div>
 
     <div class="kart">
@@ -714,7 +730,7 @@ function cizAyarlar(){
   document.getElementById('rehberSecKutu').classList.toggle('gizli', rehberYok || !rehberSeciciVar());
   const sv=document.getElementById('iceSeviye'); if(!sv.options.length){ sv.innerHTML=SECENEKLER.map(i=>`<option value="${i}" ${i===2?'selected':''}>${yildizYaz(i)}</option>`).join(''); }
   cizEtiketAyar(); cizSablonAyar(); cizEtkinlikAyar(); cizKisiSenkronAyar(); cizAlanAyar(); cizOzelGunAyar();
-  cizYoneticiKart(); if(!document.getElementById('yoneticiKart').classList.contains('gizli')) erisimListeGetir();
+  cizYoneticiKart();
   const s = veri.ayar.siklik;
   document.getElementById('sikliklar').innerHTML = SEVIYELER.map(y=>
     `<label>Seviye ${y} — <span class="yildiz">${yildizYaz(y)}</span></label><input type="number" min="1" id="sik${y}" value="${s[y]}" onchange="ayarKaydet()">`).join('');
@@ -728,10 +744,11 @@ function ayarKaydet(){
 }
 
 function sayfa(ad){
-  ['bugun','kisiler','takvim','yol','ayarlar'].forEach(s=>{
+  ['bugun','kisiler','takvim','yol','ayarlar','yonetici'].forEach(s=>{
     document.getElementById('s-'+s).classList.toggle('gizli', s!==ad);
-    document.getElementById('n-'+s).classList.toggle('aktif', s===ad);
+    const n=document.getElementById('n-'+s); if(n) n.classList.toggle('aktif', s===ad || (ad==='yonetici' && s==='ayarlar'));
   });
+  if(ad==='yonetici'){ erisimFiltre = (erisimOnbellek()||{}).bekleyen ? 'bekliyor' : erisimFiltre; erisimListeCiz(); erisimListeGetir(); }
   if(ad==='bugun') cizBugun(); if(ad==='kisiler') cizKisiler(); if(ad==='ayarlar') cizAyarlar(); if(ad==='takvim') cizTakvim(); if(ad==='yol') cizYol();
   window.scrollTo(0,0);
 }
@@ -2046,7 +2063,7 @@ async function erisimKontrol(zorunlu){
     const j=await erisimIstek({islem:'kontrol'});
     const e={durum:j.durum, eposta:j.eposta, yonetici:!!j.yonetici, bekleyen:j.bekleyen||0, zaman:Date.now()};
     try{ localStorage.setItem(ERISIM_ANAHTAR,JSON.stringify(e)); }catch(_){}
-    if(e.yonetici && e.bekleyen) bildir('👥 '+e.bekleyen+' kişi uygulamaya erişim için onayını bekliyor (Ayarlar)',6000);
+    if(e.yonetici && e.bekleyen) bildir('👥 '+e.bekleyen+' kişi uygulamaya erişim için onayını bekliyor (sağ üstte 👥 Ekip)',6000);
     cizYoneticiKart();
     return e;
   }catch(err){
@@ -2079,21 +2096,33 @@ function erisimCikis(){
 let erisimListesi=null;
 function cizYoneticiKart(){
   const k=document.getElementById('yoneticiKart'); if(!k) return;
-  const e=erisimOnbellek(); k.classList.toggle('gizli', !(e && e.yonetici));
+  const e=erisimOnbellek(), yon=!!(e && e.yonetici); k.classList.toggle('gizli', !yon);
+  const b=document.getElementById('yoneticiBtn'); if(b) b.classList.toggle('gizli', !yon);
+  const n=yon ? (erisimListesi ? erisimListesi.filter(x=>x.durum==='bekliyor').length : (e.bekleyen||0)) : 0;
+  ['yoneticiRozet','yoneticiRozet2'].forEach(id=>{ const r=document.getElementById(id); if(r) r.innerHTML = n ? '<span class="rozet">'+n+'</span>' : ''; });
 }
 async function erisimListeGetir(){
   const el=document.getElementById('erisimListe'); if(!el) return;
   const e=erisimOnbellek(); if(!(e && e.yonetici)) return;
-  el.innerHTML='<div class="alt">Yükleniyor...</div>';
+  if(!erisimListesi) el.innerHTML='<div class="alt">Yükleniyor...</div>';
   try{ await tokenAl(); const j=await erisimIstek({islem:'liste'}); erisimListesi=j.liste||[]; erisimListeCiz(); }
   catch(err){ el.innerHTML='<div class="alt" style="color:var(--kirmizi)">Liste alınamadı: '+guvenli(err.message)+'</div>'; }
 }
+let erisimFiltre='bekliyor';
+function erisimFiltreSec(f){ erisimFiltre=f; erisimListeCiz(); }
 function erisimListeCiz(){
-  const el=document.getElementById('erisimListe'); if(!el || !erisimListesi) return;
+  const el=document.getElementById('erisimListe'); if(!el) return;
+  if(!erisimListesi){ el.innerHTML='<div class="alt">Yükleniyor...</div>'; return; }
+  const say=d=>erisimListesi.filter(x=>d.includes(x.durum)).length;
+  const F=[['bekliyor','⏳ Bekleyen',['bekliyor']],['onayli','✅ Onaylı',['onayli']],['kapali','🚫 Kapalı / Reddedilen',['kapali','reddedildi']],['hepsi','Tümü',['bekliyor','onayli','kapali','reddedildi']]];
+  document.getElementById('erisimFiltre').innerHTML=F.map(f=>`<button class="${erisimFiltre===f[0]?'aktif':''}" onclick="erisimFiltreSec('${f[0]}')">${f[1]} (${say(f[2])})</button>`).join('');
+  const izinli=(F.find(f=>f[0]===erisimFiltre)||F[3])[2];
+  const q=((document.getElementById('erisimAra')||{}).value||'').trim().toLocaleLowerCase('tr-TR');
+  cizYoneticiKart();
   const ad={bekliyor:'⏳ Bekliyor',onayli:'✅ Onaylı',reddedildi:'⛔ Reddedildi',kapali:'🚫 Erişimi kapatıldı'};
   const sira={bekliyor:0,onayli:1,kapali:2,reddedildi:3};
-  const l=[...erisimListesi].sort((a,b)=>(sira[a.durum]-sira[b.durum]) || String(b.istek_zamani).localeCompare(String(a.istek_zamani)));
-  if(!l.length){ el.innerHTML='<div class="alt">Henüz kimse yok.</div>'; return; }
+  const l=[...erisimListesi].filter(x=>izinli.includes(x.durum) && (!q || (String(x.ad||'')+' '+x.eposta).toLocaleLowerCase('tr-TR').includes(q))).sort((a,b)=>(sira[a.durum]-sira[b.durum]) || String(b.istek_zamani).localeCompare(String(a.istek_zamani)));
+  if(!l.length){ el.innerHTML='<div class="alt">'+(q?'Aramaya uyan kişi yok.':erisimFiltre==='bekliyor'?'Bekleyen istek yok. 🎉':'Bu grupta kimse yok.')+'</div>'; return; }
   const ben=(erisimOnbellek()||{}).eposta;
   el.innerHTML=l.map(x=>{
     const ep=guvenli(x.eposta), q=JSON.stringify(x.eposta).replace(/"/g,'&quot;');
