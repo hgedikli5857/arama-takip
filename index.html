@@ -1076,7 +1076,7 @@ async function driveIstek(url, secenek={}){
   if(r.status===401){ token=null; throw new Error('oturum'); }
   if(!r.ok){
     let neden=''; try{ const j=await r.clone().json(); const e=j.error||{}; neden=((e.errors&&e.errors[0]&&e.errors[0].reason)||(e.details&&e.details[0]&&e.details[0].reason)||e.status||'')+''; }catch(e){}
-    if(r.status===403 && /insufficient|SCOPE|PERMISSION_DENIED/i.test(neden)){ token=null; tokenKapsam=''; veri.driveBagli=false; try{localStorage.removeItem(TOKEN_ANAHTAR)}catch(e){} throw new Error('Gerekli izin verilmedi. Tekrar "Google ile giriş yap"a bas ve Google penceresindeki tüm kutuları işaretle.'); }
+    if(r.status===403 && /insufficient|SCOPE|PERMISSION_DENIED/i.test(neden)){ const drive=/googleapis\.com\/drive\//.test(url); token=null; tokenKapsam=''; try{localStorage.removeItem(TOKEN_ANAHTAR)}catch(e){} if(drive){ veri.driveBagli=false; throw new Error('Gerekli izin verilmedi. Tekrar "Google ile giriş yap"a bas ve Google penceresindeki tüm kutuları işaretle.'); } throw new Error('Takvim veya Kişiler izni eksik. Ayarlar\'dan ilgili özelliği yeniden açıp izin ver.'); }
     if(r.status===403 && /SERVICE_DISABLED|accessNotConfigured/i.test(neden)) throw new Error('Google servisi kapalı (uygulama sahibine haber ver)');
     if(r.status===403 && /storageQuota/i.test(neden)) throw new Error('Google Drive alanın dolu');
     if((r.status===403 && /rate|quota/i.test(neden)) || r.status===429) throw new Error('Google şu an çok yoğun, 1 dakika sonra tekrar dene');
