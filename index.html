@@ -1076,7 +1076,12 @@ async function driveIstek(url, secenek={}){
   if(r.status===401){ token=null; throw new Error('oturum'); }
   if(!r.ok){
     let neden=''; try{ const j=await r.clone().json(); const e=j.error||{}; neden=((e.errors&&e.errors[0]&&e.errors[0].reason)||(e.details&&e.details[0]&&e.details[0].reason)||e.status||'')+''; }catch(e){}
-    if(r.status===403 && /insufficient|SCOPE|PERMISSION_DENIED/i.test(neden)){ const drive=/googleapis\.com\/drive\//.test(url); token=null; tokenKapsam=''; try{localStorage.removeItem(TOKEN_ANAHTAR)}catch(e){} if(drive){ veri.driveBagli=false; throw new Error('Gerekli izin verilmedi. Tekrar "Google ile giriş yap"a bas ve Google penceresindeki tüm kutuları işaretle.'); } throw new Error('Takvim veya Kişiler izni eksik. Ayarlar\'dan ilgili özelliği yeniden açıp izin ver.'); }
+    if(r.status===403 && /insufficient|SCOPE|PERMISSION_DENIED/i.test(neden)){
+      // Takvim/Kişiler reddi Drive oturumunu bozmaz: jeton silinirse her dokunuşta Google penceresi açılır
+      if(!/googleapis\.com\/(upload\/)?drive\//.test(url)) throw new Error('Takvim veya Kişiler izni eksik (403). Ayarlar\'dan çıkış yapıp yeniden gir ve tüm kutuları işaretle.');
+      token=null; tokenKapsam=''; veri.driveBagli=false; try{localStorage.removeItem(TOKEN_ANAHTAR)}catch(e){}
+      throw new Error('Gerekli izin verilmedi. Tekrar "Google ile giriş yap"a bas ve Google penceresindeki tüm kutuları işaretle.');
+    }
     if(r.status===403 && /SERVICE_DISABLED|accessNotConfigured/i.test(neden)) throw new Error('Google servisi kapalı (uygulama sahibine haber ver)');
     if(r.status===403 && /storageQuota/i.test(neden)) throw new Error('Google Drive alanın dolu');
     if((r.status===403 && /rate|quota/i.test(neden)) || r.status===429) throw new Error('Google şu an çok yoğun, 1 dakika sonra tekrar dene');
@@ -1422,23 +1427,15 @@ function takvimGerekli(){
   const yeni=takvimIstenen();
   return yeni.length!==Object.keys(eski).length || yeni.some(x=>eski[x.id]!==x.imza);
 }
-async function takvimSenkron(elle){
+async function takvimSenkron(elle, yenidenAcildi){
   if(!veri.ayar.takvim || !tokenUygun()) return;
   if(takvimCalisiyor){ takvimTekrar=true; return; } takvimCalisiyor=true;
   const T='https://www.googleapis.com/calendar/v3';
   const tz=Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul';
   const JSONH={'Content-Type':'application/json'};
   try{
-    // 1) Uygulamanın açtığı "Arama Takip" takvimlerinden yalnız birini tut (eski kopyaları sil)
-    try{
-      const r=await driveIstek(T+'/users/me/calendarList?maxResults=250');
-      const hepsi=((await r.json()).items||[]).filter(c=>c.summary==='Arama Takip' && c.accessRole==='owner');
-      if(hepsi.length){
-        const kalan = hepsi.find(c=>c.id===veri.ayar.takvimId) || hepsi[0];
-        for(const c of hepsi) if(c.id!==kalan.id){ try{ await driveIstek(T+'/calendars/'+encodeURIComponent(c.id),{method:'DELETE'}); }catch(e){} }
-        if(veri.ayar.takvimId!==kalan.id){ veri.ayar.takvimId=kalan.id; veri.ayar.takvimImzalar={}; kaydet(); }
-      }
-    }catch(e){}
+    // 1) Takvim kimliği Drive yedeğiyle cihazlar arasında taşınır. Takvim listesi okunmaz:
+    //    calendar.app.created izni calendarList isteğine yetmez, Google 403 döner.
     if(!veri.ayar.takvimId){
       const r=await driveIstek(T+'/calendars',{method:'POST',headers:JSONH,body:JSON.stringify({summary:'Arama Takip',description:'Arama Takip uygulamasının günlük arama listesi',timeZone:tz})});
       veri.ayar.takvimId=(await r.json()).id; veri.ayar.takvimImzalar={}; kaydet();
@@ -1459,7 +1456,7 @@ async function takvimSenkron(elle){
         sayfa=j.nextPageToken||'';
       }while(sayfa);
     }catch(e){
-      if(/404/.test(e.message)){ veri.ayar.takvimId=null; veri.ayar.takvimImzalar={}; kaydet(); takvimCalisiyor=false; return takvimSenkron(elle); }
+      if(/404/.test(e.message) && !yenidenAcildi){ veri.ayar.takvimId=null; veri.ayar.takvimImzalar={}; kaydet(); takvimCalisiyor=false; return takvimSenkron(elle, true); }
       throw e;
     }
     // 3) Değişen günleri yaz (aynı kimlikle: varsa güncelle, yoksa oluştur)
@@ -2176,7 +2173,11 @@ if(veri.driveBagli){
 } else cizBugun();
 // Oturum dolmuşsa ve kaydedilmemiş değişiklik varsa, kullanıcının dokunuşu sırasında oturumu yenile
 let ilkTazeleme=true;
-document.addEventListener('click',()=>{ if(veri.driveBagli && !tokenUygun() && (ilkTazeleme || (veri.guncelleme||0)>(veri.sonYedek||0) || (veri.ayar.takvim && veri.ayar.takvimSon!==bugunStr()))) { ilkTazeleme=false; oturumuTazele(); } });
+let sonTazeleme=0;
+document.addEventListener('click',()=>{
+  if(!veri.driveBagli || tokenGecerli() || Date.now()-sonTazeleme<600000) return;
+  if(ilkTazeleme || (veri.guncelleme||0)>(veri.sonYedek||0)){ ilkTazeleme=false; sonTazeleme=Date.now(); oturumuTazele(); }
+});
 </script>
 </body>
 </html>
