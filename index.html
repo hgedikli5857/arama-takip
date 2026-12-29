@@ -231,7 +231,7 @@
 
     <div class="kart">
       <div class="kisi"><b>📅 Google Takvim'e ekle</b><input type="checkbox" id="takvimAcik" style="width:auto;transform:scale(1.4)" onchange="takvimAcKapa(this.checked)"></div>
-      <p class="alt">Google Takvim'de her gün için <b>tek bir kayıt</b> olur. Bugünün kaydı uygulamadaki Bugün listesinin aynısıdır; aradıkça ✅ ile işaretlenir. Sonraki 7 gün, Takvim sekmesindeki tahmindir.</p>
+      <p class="alt">Google Takvim'de her gün için <b>tek bir kayıt</b> olur. Bugünün kaydı uygulamadaki Bugün listesinin aynısıdır; aradıkça ✅ ile işaretlenir. Takvimde bir kişinin ☐ işaretini ✅ yaparsan uygulamada da aranmış sayılır. Sonraki 7 gün, Takvim sekmesindeki tahmindir.</p>
       <div class="alt" id="takvimDurum" style="margin-top:6px"></div>
       <div id="takvimDetay" class="gizli">
         <label>Hatırlatma saati</label><input type="time" id="takvimSaat" value="10:00" onchange="takvimSaatDegisti()">
@@ -764,7 +764,7 @@ function aradim(id){
 }
 function geriAl(id){
   const k=bul(id); if(k.oncekiSon){ Object.assign(k,k.oncekiSon); } k.arandiMi=false; delete k.oncekiSon;
-  const son=(k.gecmis||[]).slice(-1)[0]; if(son && son.t===bugunStr() && son.tip==='aradi') k.gecmis.pop();
+  const son=(k.gecmis||[]).slice(-1)[0]; if(son && son.t===bugunStr() && (son.tip==='aradi'||son.tip==='takvim')) k.gecmis.pop();
   kaydet(); cizBugun();
 }
 function ulasamadim(id){
@@ -1182,7 +1182,7 @@ async function driveYedekle(elle){
   if(yedekleniyor){ tekrarGerek=true; return; } yedekleniyor=true; durumYaz('kaydediliyor');
   try{
     await esitle();
-    durumYaz('kaydedildi'); takvimPlanla();
+    durumYaz('kaydedildi'); try{ await takvimIsaretOku(false); }catch(e){} takvimPlanla();
     if(elle) bildir('🔄 Eşitlendi');
   }catch(e){
     durumYaz(e.message==='oturum'?'oturum':'hata');
@@ -1203,7 +1203,7 @@ function otomatikYedekPlanla(){
 // Google oturumu 1 saatte biter. Kullanıcı bir butona dokunduğunda sessizce yenilenir.
 function oturumuTazele(){
   if(tokenUygun() || tokenIsteniyor || !veri.driveBagli) return;
-  tokenAl().then(()=>senkronize()).then(()=>{ acikSayfayiYenile(); if(takvimGerekli()) takvimSenkron(false); }).catch(()=>{});
+  tokenAl().then(()=>senkronize()).then(()=>{ acikSayfayiYenile(); return takvimIsaretOku(true).catch(()=>{}); }).then(()=>{ if(takvimGerekli()) takvimSenkron(false); }).catch(()=>{});
 }
 async function driveGeriYukle(){
   try{
@@ -1402,6 +1402,46 @@ function projeksiyon(gunSayisi){
 function saatEkle(saat,dk){ const [h,m]=saat.split(':').map(Number); const t=Math.min(h*60+m+dk,23*60+59); return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'); }
 
 let takvimCalisiyor=false, takvimTekrar=false;
+
+/* --- Takvimden gelen ✅ işaretleri (çift yönlü) ---
+   Takvim kaydında "☐ Ad – telefon" satırı dışarıdan "✅ Ad – telefon" yapılırsa kişi uygulamada da aranmış sayılır.
+   Uygulamanın kendi yazdığı ✅ satırlarında telefon yoktur; ikisi böyle ayırt edilir. */
+const TAKVIM_OKUNAN='aramaTakip_takvimOkunan'; // işlenen işaretler: "Geri al" sonrası aynı işaret tekrar uygulanmasın
+let takvimOkumaSon=0;
+function takvimIsaretliler(aciklama){
+  const metin=String(aciklama||'').replace(/<br\s*\/?>|<\/(p|div|li)>/gi,'\n').replace(/<[^>]+>/g,'').replace(/&nbsp;/g,' ');
+  return metin.split('\n').map(x=>x.trim().match(/^✅.*\s[–-]\s*([+(\d][\d\s()+.-]{6,})(?:\s*🎂)?$/u)).filter(Boolean).map(m=>telAnahtar(m[1])).filter(t=>t.length>=7);
+}
+function takvimIsaretUygula(etkinlikler){
+  const bugun=bugunStr(), sinir=gunEkle(bugun,-14), isaretlenen=[]; let okunan={}, okunanDegisti=false;
+  try{ okunan=JSON.parse(localStorage.getItem(TAKVIM_OKUNAN))||{}; }catch(e){}
+  etkinlikler.slice().sort((a,b)=>String(b.id).localeCompare(String(a.id))).forEach(e=>{ // en yeni gün önce
+    const m=/^aramatakip(\d{4})(\d{2})(\d{2})$/.exec(e.id||''); if(!m || e.status==='cancelled') return;
+    const gun=m[1]+'-'+m[2]+'-'+m[3]; if(gun>bugun || gun<sinir) return;
+    takvimIsaretliler(e.description).forEach(tel=>{
+      if(veri.ayar.takvimImzalar) delete veri.ayar.takvimImzalar[e.id]; // kayıt uygulamanın biçimiyle yeniden yazılsın
+      const iz=gun+':'+tel; if(okunan[iz]) return;
+      okunan[iz]=1; okunanDegisti=true;
+      veri.kisiler.filter(k=>telAnahtar(k.tel)===tel).forEach(k=>{
+        if(!k.ilkTahmin && k.sonArama>=gun) return; // zaten o gün ya da sonra aranmış
+        if(gun===bugun){ k.oncekiSon={sonArama:k.sonArama, ilkTahmin:k.ilkTahmin, erteleme:k.erteleme, planli:k.planli||null}; k.arandiMi=true; }
+        k.sonArama=gun; k.ilkTahmin=false; k.erteleme=null; if(k.planli && k.planli<=bugun) k.planli=null;
+        k.gecmis=k.gecmis||[]; k.gecmis.push({t:gun, s:'', tip:'takvim', not:''});
+        isaretlenen.push(k.ad);
+      });
+    });
+  });
+  if(okunanDegisti){ Object.keys(okunan).forEach(x=>{ if(x.slice(0,10)<sinir) delete okunan[x]; }); try{ localStorage.setItem(TAKVIM_OKUNAN,JSON.stringify(okunan)); }catch(e){} }
+  if(isaretlenen.length){ kaydet(); acikSayfayiYenile(); bildir('📅 Takvimden işaretlendi: '+isaretlenen.join(', '),4000); }
+  return isaretlenen;
+}
+async function takvimIsaretOku(zorla){
+  if(!veri.ayar.takvim || !veri.ayar.takvimId || !tokenUygun()) return;
+  if(!zorla && Date.now()-takvimOkumaSon<5*60000) return; // arka planda en fazla 5 dakikada bir
+  takvimOkumaSon=Date.now();
+  const r=await driveIstek('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(veri.ayar.takvimId)+'/events?maxResults=250');
+  takvimIsaretUygula((await r.json()).items||[]);
+}
 // Google Takvim: her gün için TEK kayıt. Bugünün kaydı uygulamadaki "Bugün" listesinin birebir aynısıdır,
 // sonraki günler uygulamadaki Takvim sekmesindeki tahmindir. Kimlikler tarihe göre sabit, kopya oluşmaz.
 const TAKVIM_ON_GUN=7;
@@ -1441,6 +1481,8 @@ async function takvimSenkron(elle, yenidenAcildi){
       veri.ayar.takvimId=(await r.json()).id; veri.ayar.takvimImzalar={}; kaydet();
     }
     const cid=encodeURIComponent(veri.ayar.takvimId);
+    // Yazmadan önce takvimdeki ✅ işaretlerini al, yoksa üzerine yazılıp kaybolurlar (404: aşağıda takvim yeniden açılır)
+    try{ await takvimIsaretOku(true); }catch(e){ if(!/404/.test(e.message)) throw e; }
     const istenen=takvimIstenen(), idler=new Set(istenen.map(x=>x.id));
     // 2) İstenmeyen her kaydı sil (eski günler, eski tekrarlayan hatırlatma, kopyalar)
     let sayfa='', silinen=0; const mevcut=new Set();
@@ -1586,7 +1628,7 @@ function sonNot(k){
   const g=(k.gecmis||[]).filter(x=>x.not).slice(-1)[0];
   return g ? `<div class="alt">💬 ${okunur(g.t)}: ${guvenli(g.not)}</div>` : '';
 }
-const GECMIS_SIMGE={aradi:'✅ Arandı', ulasilamadi:'⏭ Ulaşılamadı', whatsapp:'💬 WhatsApp'};
+const GECMIS_SIMGE={aradi:'✅ Arandı', ulasilamadi:'⏭ Ulaşılamadı', whatsapp:'💬 WhatsApp', takvim:'✅ Görüşüldü (takvimden)'};
 function cizFormGecmis(k){
   const g=(k&&k.gecmis)||[];
   document.getElementById('fGecmis').innerHTML = g.length
@@ -2169,7 +2211,7 @@ if(veri.driveBagli){
   { const e=erisimOnbellek(); if(e && e.durum!=='onayli') beklemeGoster(e); }
   if(tokenGecerli()) oturumErisimKontrol();
   cizBugun();
-  if(tokenUygun()) senkronize().then(()=>{ cizBugun(); epostaKaydet(); if(kisiSenkronGerekli()) googleKisilerEsitle(false); if(takvimGerekli()) takvimSenkron(false); }).catch(()=>durumYaz('hata')); else durumYaz('oturum');
+  if(tokenUygun()) senkronize().then(()=>{ cizBugun(); epostaKaydet(); if(kisiSenkronGerekli()) googleKisilerEsitle(false); takvimIsaretOku(true).catch(()=>{}).then(()=>{ if(takvimGerekli()) takvimSenkron(false); }); }).catch(()=>durumYaz('hata')); else durumYaz('oturum');
 } else cizBugun();
 // Oturum dolmuşsa ve kaydedilmemiş değişiklik varsa, kullanıcının dokunuşu sırasında oturumu yenile
 let ilkTazeleme=true;
